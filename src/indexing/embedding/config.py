@@ -20,7 +20,7 @@ SELECTED_EMBEDDER_CONFIG = EmbedderConfig(
     batch_size=32,
     max_seq_length=2048,
     # Runtime mode: one query embedding at a time on CPU to reserve VRAM
-    # for the GPU reranker and Ollama generation model.
+    # for the GPU reranker; generation is served by the remote OpenAI API.
     device="cpu",
     trust_remote_code=False,
     note="Selected embedding model; runtime query encoding runs on CPU.",

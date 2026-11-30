@@ -34,9 +34,10 @@ pyvi>=0.1.1
 # BAAI/bge-reranker-v2-m3 uses sentence-transformers
 
 # ============================================================
-# LLM via Ollama HTTP API
+# OpenAI API generation and environment configuration
 # ============================================================
-requests>=2.32.0
+openai>=2.0.0
+python-dotenv>=1.0.1
 
 # ============================================================
 # Web UI (FastAPI)

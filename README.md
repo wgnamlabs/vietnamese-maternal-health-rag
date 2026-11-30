@@ -3,9 +3,9 @@
 ![Python](https://img.shields.io/badge/python-3.10%2B-blue)
 ![Qdrant](https://img.shields.io/badge/vector%20db-Qdrant-red)
 ![Status](https://img.shields.io/badge/status-retrieval_frozen-success)
-![Generation](https://img.shields.io/badge/generation-planned-lightgrey)
+![Generation](https://img.shields.io/badge/generation-OpenAI_API-blue)
 
-> A local-first Vietnamese retrieval system for maternal, reproductive-health, and newborn-care guidance. This repository currently contains the **frozen retrieval stack** (chunking → embedding → hybrid search → cross-encoder reranking → out-of-domain gate) together with its evaluation harness. Answer generation is **planned** and not part of this release.
+> A Vietnamese maternal-health RAG assistant. Retrieval, reranking, and out-of-domain filtering run locally; grounded answer generation uses the OpenAI API.
 
 ## Table of Contents
 
@@ -39,9 +39,10 @@
 | Reciprocal Rank Fusion + cross-encoder reranking | Implemented, frozen |
 | Out-of-domain score gate | Implemented, frozen |
 | Retrieval evaluation harness (dev / test) | Implemented |
-| Grounded answer generation, citations, safety routing | **Planned (Generation v2)** |
+| Grounded answer generation | Implemented through the OpenAI Responses API |
+| Citation validation and source display | Not implemented in the current chat contract |
 
-`RAGPipeline.answer_query()` currently returns the retrieval outcome only: a `refused` flag, the top reranker score, and the top-5 chunks. Its `answer` field is a placeholder until Generation v2 is integrated.
+`RAGPipeline.answer_query()` retrieves and reranks evidence locally. When evidence passes the out-of-domain gate, it sends the question and retrieved chunks to the configured OpenAI model for a Vietnamese answer.
 
 ---
 
@@ -82,7 +83,7 @@ flowchart TD
     R --> G{"Top-1 reranker score >= 0.3 ?"}
     G -- "yes" --> C["Top-5 evidence chunks<br/>with breadcrumbs"]
     G -- "no" --> X["Refuse: out of domain"]
-    C --> P["Generation v2 - planned"]
+    C --> P["OpenAI API grounded generation"]
 ```
 
 ---
@@ -251,7 +252,7 @@ Tag: `retrieval-v1-final`. Machine-readable manifest with hashes, library versio
   - `EVAL_QD_1359_016` (test): the gold chunk is at rank 14 while the top-1 chunk scores 0.993. The question ("role of the counsellor...") matches many similar passages. Confident but wrong retrievals pass the gate.
 - **One chunk exceeds the 512-token budget** (695 tokens, a table). It is still within the reranker window.
 - **Concurrency:** `RAGPipeline` serialises requests with a lock; it is designed for a single local user.
-- **Scope:** the system retrieves evidence from seven guideline documents. It does not generate answers, verify citations, or route emergencies yet.
+- **Scope:** the system retrieves evidence from seven guideline documents and generates answers through OpenAI. It does not yet validate citations or route emergencies.
 
 ---
 
@@ -269,8 +270,12 @@ Tag: `retrieval-v1-final`. Machine-readable manifest with hashes, library versio
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install --upgrade pip
-pip install -r requirements.frozen.txt
+pip install -r requirements.txt
+Copy-Item .env.example .env
+notepad .env
 ```
+
+Add your OpenAI API key to `.env` as `OPENAI_API_KEY`. Set `OPENAI_MODEL` to a model enabled for your API project. The `.env` file is ignored by Git; never commit or share it.
 
 On macOS / Linux use `python3 -m venv .venv` and `source .venv/bin/activate`.
 
@@ -328,7 +333,8 @@ print(response.refused, response.top_score, response.chunks)
 src/
 ├── indexing/          chunking, embedding, vector storage
 ├── retrieval/         dense, sparse, fusion (RRF), reranker, config
-└── pipeline.py        retrieval + reranking + OOD gate (generation planned)
+├── generation/        grounded OpenAI API response generation
+└── pipeline.py        retrieval + reranking + OOD gate + generation
 
 evaluation/
 ├── datasets/          benchmark questions with gold evidence
@@ -365,12 +371,11 @@ Reproducibility is supported by: the git tag `retrieval-v1-final`; an index mani
 
 ## Roadmap
 
-**Generation v2 (planned):**
+**Generation follow-up:**
 
-1. An output contract that answers only from the top-5 chunks and cites `chunk_id`s, with a refusal path.
-2. Model selection on dev by measured faithfulness, numeric fidelity, citation accuracy, and refusal behaviour, starting from the known failure cases above.
-3. A grey zone for scores between 0.3 and 0.5 (answer with an explicit caution rather than a hard refusal).
-4. Query-side steps (normalisation, safety routing) added only if they measurably improve dev results.
+1. Validate answer grounding and citation mapping against the retrieved `chunk_id`s.
+2. Evaluate model faithfulness, numeric fidelity, and refusal behaviour on the existing development set.
+3. Add query-side steps only if they measurably improve development results.
 
 ---
 

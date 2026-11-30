@@ -10,6 +10,7 @@ from sentence_transformers import CrossEncoder
 
 from .base import RetrievedChunk
 from .config import RetrievalConfig
+from observability.trace import active, candidates as trace_candidates, event as trace_event
 
 
 def _gpu_memory(tag: str) -> None:
@@ -93,6 +94,17 @@ class Reranker:
         if self.device == "cuda":
             torch.cuda.synchronize()
         inference_seconds = time.perf_counter() - inference_start
+        if active():
+            trace_event(
+                "retrieval_reranker_scored",
+                candidate_count=len(chunks),
+                top_k=top_k,
+                inference_seconds=inference_seconds,
+                candidates=[
+                    {"rank": rank, "chunk_id": str(chunk.chunk_id), "score": float(score)}
+                    for rank, (chunk, score) in enumerate(zip(chunks, scores), start=1)
+                ],
+            )
         print(
             f"[Reranker] device={self.device}; candidates={len(chunks)}; "
             f"inference={inference_seconds:.3f}s"
@@ -108,4 +120,6 @@ class Reranker:
                 "reranker_load_seconds": self.load_seconds,
                 "reranker_inference_seconds": inference_seconds,
             }
+        if active():
+            trace_event("retrieval_reranker_selected", candidates=trace_candidates(scored[:top_k]))
         return scored[:top_k]

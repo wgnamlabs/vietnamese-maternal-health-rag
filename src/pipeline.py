@@ -16,6 +16,7 @@ from retrieval.dense_retriever import DenseRetriever
 from retrieval.fusion import HybridRetriever
 from retrieval.reranker import Reranker
 from retrieval.sparse_retriever import SparseRetriever
+from observability.trace import active, candidates as trace_candidates, event as trace_event
 
 
 @dataclass(frozen=True)
@@ -30,7 +31,7 @@ class FinalResponse:
 
 
 class RAGPipeline:
-    """Run pure retrieval and reranking (Generation v2 is planned).
+    """Run local retrieval/reranking followed by OpenAI generation when grounded.
     
     Note: The RLock makes retrieval and reranking strictly sequential.
     """
@@ -85,12 +86,17 @@ class RAGPipeline:
             
             self._vram_log("after_reranker_warmup")
 
-        # Warm-up LLM (Ollama)
-        from generation.generator import generate
-        try:
-            generate("Xin chào", [])
-        except Exception as e:
-            print(f"[Warn] Warm-up generation failed: {e}")
+        # Do not send a billable generation request during startup. The OpenAI
+        # client is created lazily on the first grounded answer.
+        from generation.generator import get_model, is_configured
+
+        if is_configured():
+            print(f"[Generation] provider=openai; model={get_model()}; ready=true")
+        else:
+            print(
+                "[Warn] OPENAI_API_KEY is not configured. Copy .env.example to .env "
+                "and add the API key before asking a question that needs generation."
+            )
 
     def _ensure_reranker(self) -> Reranker:
         """Initialize the reranker once and keep it resident."""
@@ -113,17 +119,24 @@ class RAGPipeline:
 
         lock_start = time.perf_counter()
         with self._runtime_lock:
-            self._log_timing("runtime_lock_wait", time.perf_counter() - lock_start)
+            lock_wait = time.perf_counter() - lock_start
+            self._log_timing("runtime_lock_wait", lock_wait)
+            if active():
+                trace_event("pipeline_lock_acquired", lock_wait_seconds=lock_wait)
             hybrid = self._ensure_retrievers()
             retrieval_start = time.perf_counter()
             self._vram_log("before_embedding_request")
             candidates = hybrid.retrieve(raw_query, self.retrieval_config.candidate_pool_top_k)
             self._vram_log("after_embedding_request")
             self._log_timing("hybrid_retrieval", time.perf_counter() - retrieval_start)
+            if active():
+                trace_event("retrieval_completed", seconds=time.perf_counter() - retrieval_start, candidate_count=len(candidates))
 
             reranker_start = time.perf_counter()
             ranked = self._ensure_reranker().rerank(raw_query, candidates, self.retrieval_config.final_top_k)
             self._log_timing("reranker_total", time.perf_counter() - reranker_start)
+            if active():
+                trace_event("reranker_completed", seconds=time.perf_counter() - reranker_start, selected=trace_candidates(ranked))
 
         self._log_timing("end_to_end_retrieval", time.perf_counter() - total_start)
         
@@ -140,15 +153,25 @@ class RAGPipeline:
             
             if top_score < self.retrieval_config.ood_threshold:
                 refused = True
+                if active():
+                    trace_event("pipeline_decision", reason="below_threshold_fallback", threshold=self.retrieval_config.ood_threshold, top_score=top_score, openai_called=False)
                 answer_text = "Không có đủ thông tin trong tài liệu hiện có để trả lời câu hỏi này."
             else:
                 refused = False
+                if active():
+                    trace_event("pipeline_decision", reason="evidence_threshold_met", threshold=self.retrieval_config.ood_threshold, top_score=top_score, openai_called=True)
+                    trace_event("generation_context_selected", contexts=contexts)
                 gen_start = time.perf_counter()
                 from generation.generator import generate
                 answer_text = generate(raw_query, contexts)
                 self._log_timing("generation_total", time.perf_counter() - gen_start)
 
         self._log_timing("end_to_end", time.perf_counter() - total_start)
+
+        if active():
+            if not ranked:
+                trace_event("pipeline_decision", reason="no_reranked_candidates", openai_called=False)
+            trace_event("pipeline_answer_ready", refused=refused, answer=answer_text, context_count=len(contexts), total_seconds=time.perf_counter() - total_start)
 
         return FinalResponse(
             answer=answer_text,

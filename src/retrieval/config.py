@@ -29,7 +29,7 @@ class RetrievalConfig:
     final_top_k: int = 5
     rrf_k: int = 60
     reranker_model_name: str = "BAAI/bge-reranker-v2-m3"
-    # Embedding query encoding runs on CPU; reserve GPU for reranker + Ollama.
+    # Embedding query encoding runs on CPU; reserve GPU for the reranker.
     reranker_device: str = "cuda"
     reranker_batch_size: int = 16
     ood_threshold: float = 0.3

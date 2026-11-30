@@ -7,6 +7,7 @@ from typing import Sequence
 
 from .base import BaseRetriever, RetrievedChunk
 from .config import RetrievalConfig
+from observability.trace import active, candidates as trace_candidates, event as trace_event
 
 
 def reciprocal_rank_fusion(
@@ -69,9 +70,24 @@ class HybridRetriever(BaseRetriever):
             query,
             max(top_k, self.config.sparse_top_k),
         )
+        if active():
+            trace_event(
+                "retrieval_dense_candidates",
+                count=len(dense),
+                timings=dense[0].metadata.get("_timing", {}) if dense else {},
+                candidates=trace_candidates(dense),
+            )
+            trace_event(
+                "retrieval_bm25_candidates",
+                count=len(sparse),
+                timings=sparse[0].metadata.get("_timing", {}) if sparse else {},
+                candidates=trace_candidates(sparse),
+            )
         fusion_start = time.perf_counter()
         fused = reciprocal_rank_fusion(dense, sparse, k=self.config.rrf_k)[:top_k]
         fusion_seconds = time.perf_counter() - fusion_start
+        if active():
+            trace_event("retrieval_rrf_candidates", count=len(fused), rrf_k=self.config.rrf_k, candidates=trace_candidates(fused))
         dense_timing = dense[0].metadata.get("_timing", {}) if dense else {}
         sparse_timing = sparse[0].metadata.get("_timing", {}) if sparse else {}
         for result in fused:
