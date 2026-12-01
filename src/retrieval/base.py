@@ -22,7 +22,7 @@ class RetrievedChunk:
     chunk_id: str
     text: str
     score: float
-    source_type: Literal["dense", "sparse", "hybrid"]
+    source_type: Literal["dense", "sparse", "hybrid", "character"]
     metadata: Dict[str, Any] = field(default_factory=dict)
 
 

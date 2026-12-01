@@ -279,20 +279,29 @@ Add your OpenAI API key to `.env` as `OPENAI_API_KEY`. Set `OPENAI_MODEL` to a m
 
 On macOS / Linux use `python3 -m venv .venv` and `source .venv/bin/activate`.
 
-### 2. Start Qdrant
+### 2. Start Qdrant with the prebuilt collection
 
 ```powershell
-docker run -d --name qdrant `
-  -p 6333:6333 -p 6334:6334 `
-  -v "${PWD}/data/vector_db/qdrant:/qdrant/storage" `
-  qdrant/qdrant
+docker compose -f compose.qdrant.yml up -d
 ```
 
-On macOS / Linux replace the backticks with backslashes and `${PWD}` with `$(pwd)`.
+This starts the pinned Qdrant `1.20.2` image with the repository's prebuilt
+`chunks` collection mounted from `data/vector_db/qdrant`. The collection
+already contains 1,182 points (1,024-dimensional cosine vectors), so a normal
+clone does not need the source documents, chunking, or corpus embedding. The
+tracked `data/vector_db/bm25_index.pkl` supplies the sparse side of hybrid
+retrieval.
 
-### 3. Build the indexes
+On macOS/Linux, use the same command from the repository root.
 
-Generated artifacts are not shipped. Build them from `data/cleaned/`:
+The collection files are Qdrant's persisted storage format. Keep the Qdrant
+image version pinned to `1.20.2` when using this directory directly. Stop the
+Qdrant container cleanly before staging changes to `data/vector_db/qdrant`.
+
+### 3. Rebuild indexes (only when changing the corpus or index configuration)
+
+The regular clone workflow above does not run this section. Rebuild only when
+you have the source documents and intentionally want to create a new index:
 
 ```powershell
 python evaluation\scripts\indexing\run_chunking_eval.py --model Qwen/Qwen3-Embedding-0.6B --max-tokens 512

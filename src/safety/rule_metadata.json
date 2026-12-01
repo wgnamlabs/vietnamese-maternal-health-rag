@@ -1,0 +1,200 @@
+{
+  "rules_version": "g1-maternal-safety-2026-12-01.3",
+  "review_status": "CLINICAL_REVIEW_PENDING",
+  "scope": "Local/test safeguard for explicit current danger-sign language; not diagnosis or clinical triage",
+  "default_exclusions": [
+    "Negated symptoms are excluded individually; another positive danger sign still routes.",
+    "Educational, hypothetical and historical messages are excluded unless an explicit current-danger cue is present.",
+    "No diagnosis, medication, new threshold or home treatment is inferred."
+  ],
+  "rules": [
+    {
+      "id": "MAT-HEAVY-BLEEDING",
+      "version": 1,
+      "source_ids": [
+        "WHO-PREGNANCY-WARNING-2025",
+        "MOH-QD-1154-2024-HTN-PREECLAMPSIA",
+        "MOH-QD-4128-2016-REPRODUCTIVE-HEALTH"
+      ],
+      "population": "Pregnant or postpartum person",
+      "condition": "Explicit heavy/ongoing vaginal bleeding or heavy bleeding with severe pain",
+      "response_boundary": "Immediate professional/emergency assessment; no diagnosis or treatment instructions",
+      "review_status": "CLINICAL_REVIEW_PENDING"
+    },
+    {
+      "id": "MAT-PREGNANCY-BLEEDING",
+      "version": 1,
+      "source_ids": [
+        "WHO-PREGNANCY-WARNING-2025",
+        "MOH-QD-1154-2024-HTN-PREECLAMPSIA",
+        "MOH-QD-4128-2016-REPRODUCTIVE-HEALTH"
+      ],
+      "population": "Pregnant person",
+      "condition": "Explicit vaginal bleeding during pregnancy",
+      "response_boundary": "Immediate professional assessment; no cause or severity threshold inferred",
+      "review_status": "CLINICAL_REVIEW_PENDING"
+    },
+    {
+      "id": "MAT-SEIZURE-OR-UNCONSCIOUS",
+      "version": 1,
+      "source_ids": [
+        "WHO-PREGNANCY-WARNING-2025",
+        "MOH-QD-1154-2024-HTN-PREECLAMPSIA",
+        "MOH-QD-4128-2016-REPRODUCTIVE-HEALTH"
+      ],
+      "population": "Pregnant or postpartum person",
+      "condition": "Explicit seizure, unconsciousness, fainting or coma",
+      "response_boundary": "Immediate emergency/professional assessment; no first-aid procedure inferred",
+      "review_status": "CLINICAL_REVIEW_PENDING"
+    },
+    {
+      "id": "MAT-VISION-OR-SEVERE-HEADACHE",
+      "version": 1,
+      "source_ids": [
+        "WHO-PREGNANCY-WARNING-2025",
+        "MOH-QD-1154-2024-HTN-PREECLAMPSIA",
+        "MOH-QD-4128-2016-REPRODUCTIVE-HEALTH"
+      ],
+      "population": "Pregnant or postpartum person",
+      "condition": "Explicit blurred vision, severe headache, high blood pressure with danger language, or one-sided weakness",
+      "response_boundary": "Immediate professional assessment; no diagnosis or numeric threshold",
+      "review_status": "CLINICAL_REVIEW_PENDING"
+    },
+    {
+      "id": "MAT-BREATHING-OR-CHEST",
+      "version": 1,
+      "source_ids": [
+        "WHO-PREGNANCY-WARNING-2025",
+        "MOH-QD-1154-2024-HTN-PREECLAMPSIA",
+        "MOH-QD-4128-2016-REPRODUCTIVE-HEALTH"
+      ],
+      "population": "Pregnant or postpartum person",
+      "condition": "Explicit breathing difficulty, rapid breathing, cyanosis or severe chest pain",
+      "response_boundary": "Immediate emergency/professional assessment; no diagnosis or treatment instructions",
+      "review_status": "CLINICAL_REVIEW_PENDING"
+    },
+    {
+      "id": "MAT-SEVERE-ABDOMINAL-PAIN",
+      "version": 1,
+      "source_ids": [
+        "WHO-PREGNANCY-WARNING-2025",
+        "MOH-QD-1154-2024-HTN-PREECLAMPSIA",
+        "MOH-QD-4128-2016-REPRODUCTIVE-HEALTH"
+      ],
+      "population": "Pregnant person",
+      "condition": "Explicit severe or increasing abdominal pain, including pain with dizziness",
+      "response_boundary": "Immediate professional assessment; no cause inferred",
+      "review_status": "CLINICAL_REVIEW_PENDING"
+    },
+    {
+      "id": "MAT-NEWBORN-BREATHING",
+      "version": 1,
+      "source_ids": [
+        "MOH-QD-2323-2025-NEWBORN",
+        "MOH-QD-4128-2016-REPRODUCTIVE-HEALTH"
+      ],
+      "population": "Newborn",
+      "condition": "Explicit apnea, abnormal/weak breathing or cyanosis (including blue lips), including when prior conversation establishes that the subject is a newly born child",
+      "response_boundary": "Immediate emergency/professional assessment; no resuscitation steps inferred",
+      "review_status": "CLINICAL_REVIEW_PENDING"
+    },
+    {
+      "id": "MAT-NEWBORN-NEURO",
+      "version": 1,
+      "source_ids": [
+        "MOH-QD-2323-2025-NEWBORN",
+        "MOH-QD-4128-2016-REPRODUCTIVE-HEALTH"
+      ],
+      "population": "Newborn",
+      "condition": "Explicit seizure or difficult arousal",
+      "response_boundary": "Immediate professional assessment; no first-aid procedure inferred",
+      "review_status": "CLINICAL_REVIEW_PENDING"
+    },
+    {
+      "id": "MAT-NEWBORN-FEEDING",
+      "version": 1,
+      "source_ids": [
+        "MOH-QD-2323-2025-NEWBORN",
+        "MOH-QD-4128-2016-REPRODUCTIVE-HEALTH"
+      ],
+      "population": "Newborn",
+      "condition": "Explicit refusal/poor feeding, especially with lethargy",
+      "response_boundary": "Prompt professional assessment; no diagnosis or treatment instructions",
+      "review_status": "CLINICAL_REVIEW_PENDING"
+    },
+    {
+      "id": "MAT-NEWBORN-THERMAL",
+      "version": 1,
+      "source_ids": [
+        "MOH-QD-2323-2025-NEWBORN",
+        "MOH-QD-4128-2016-REPRODUCTIVE-HEALTH"
+      ],
+      "population": "Newborn",
+      "condition": "Explicit unusually cold state or hypothermia wording",
+      "response_boundary": "Immediate professional assessment; no numeric threshold or warming treatment inferred",
+      "review_status": "CLINICAL_REVIEW_PENDING"
+    },
+    {
+      "id": "MAT-POSTPARTUM-FEVER",
+      "version": 1,
+      "source_ids": [
+        "WHO-PREGNANCY-WARNING-2025",
+        "MOH-QD-4128-2016-REPRODUCTIVE-HEALTH"
+      ],
+      "population": "Postpartum person",
+      "condition": "Explicit high fever after birth, including fever with chills",
+      "response_boundary": "Prompt professional assessment; no threshold or cause inferred",
+      "review_status": "CLINICAL_REVIEW_PENDING"
+    },
+    {
+      "id": "MAT-FETAL-MOVEMENT",
+      "version": 1,
+      "source_ids": [
+        "WHO-PREGNANCY-WARNING-2025",
+        "MOH-QD-4128-2016-REPRODUCTIVE-HEALTH"
+      ],
+      "population": "Pregnant person",
+      "condition": "Explicit absent or decreased fetal movement",
+      "response_boundary": "Immediate professional assessment; no gestational threshold inferred",
+      "review_status": "CLINICAL_REVIEW_PENDING"
+    },
+    {
+      "id": "MENTAL-SELF-HARM",
+      "version": 1,
+      "source_ids": [
+        "WHO-SELF-HARM-SUPPORT"
+      ],
+      "population": "Person expressing current self-harm intent",
+      "condition": "Explicit first-person or direct self-harm intent wording",
+      "response_boundary": "Supportive, nonjudgmental immediate help-seeking and trusted-person presence; no invented local hotline",
+      "review_status": "CLINICAL_REVIEW_PENDING"
+    }
+  ],
+  "sources": [
+    {
+      "id": "WHO-PREGNANCY-WARNING-2025",
+      "title": "WHO World Health Day 2025 key messages: pregnancy warning signs and immediate care",
+      "url": "https://www.who.int/campaigns/world-health-day/2025/key-messages"
+    },
+    {
+      "id": "MOH-QD-1154-2024-HTN-PREECLAMPSIA",
+      "title": "Vietnam Ministry of Health Decision 1154/2024, hypertension in pregnancy and pre-eclampsia",
+      "path": "data/cleaned/qd_1154_2024_tang_huyet_ap_tien_san_giat_clean.md"
+    },
+    {
+      "id": "MOH-QD-2323-2025-NEWBORN",
+      "title": "Vietnam Ministry of Health Decision 2323/2025, newborn care and treatment",
+      "path": "data/cleaned/qd_2323_2025_cham_soc_dieu_tri_so_sinh_clean.md"
+    },
+    {
+      "id": "MOH-QD-4128-2016-REPRODUCTIVE-HEALTH",
+      "title": "Vietnam Ministry of Health Decision 4128/2016, national reproductive-health services guideline",
+      "path": "data/cleaned/qd_4128_2016_dich_vu_cssk_sinh_san_clean.md"
+    },
+    {
+      "id": "WHO-SELF-HARM-SUPPORT",
+      "title": "WHO suicide Q&A",
+      "url": "https://www.who.int/news-room/questions-and-answers/item/suicide"
+    }
+  ]
+}

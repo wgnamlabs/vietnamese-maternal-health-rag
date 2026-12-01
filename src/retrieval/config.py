@@ -32,7 +32,12 @@ class RetrievalConfig:
     # Embedding query encoding runs on CPU; reserve GPU for the reranker.
     reranker_device: str = "cuda"
     reranker_batch_size: int = 16
-    ood_threshold: float = 0.3
+    # DEV-calibrated candidate boundary; see G5 iteration 15 threshold sweep.
+    # Keep the exact evidence guard for lower-scoring retrieved contexts.
+    ood_threshold: float = 0.25
+    # Scores in the DEV separation band still require exact-facet verification
+    # before generation to protect population and condition boundaries.
+    direct_generation_threshold: float = 0.30
 
     def __post_init__(self) -> None:
         for name in (
@@ -49,6 +54,8 @@ class RetrievalConfig:
             raise ValueError(
                 "final_top_k không được lớn hơn candidate_pool_top_k."
             )
+        if not 0.0 < self.ood_threshold <= self.direct_generation_threshold <= 1.0:
+            raise ValueError("retrieval thresholds must satisfy 0 < ood_threshold <= direct_generation_threshold <= 1")
 
 
 def default_retrieval_config(project_root: Optional[Path] = None) -> RetrievalConfig:

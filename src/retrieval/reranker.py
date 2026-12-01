@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import gc
+import re
 import time
 
 import torch
@@ -19,6 +20,47 @@ def _gpu_memory(tag: str) -> None:
         allocated = torch.cuda.memory_allocated() / (1024**3)
         reserved = torch.cuda.memory_reserved() / (1024**3)
         print(f"[Reranker] {tag}: allocated={allocated:.2f}GB reserved={reserved:.2f}GB")
+
+
+def _reranker_text(text: str) -> str:
+    """Make Markdown table header-to-cell relationships explicit for scoring.
+
+    The returned text is used only as cross-encoder input. Original chunk text
+    remains unchanged for generation, citation mapping, and user-visible source.
+    """
+    lines = str(text).splitlines()
+    output: list[str] = []
+    index = 0
+    while index < len(lines):
+        if not lines[index].strip().startswith("|"):
+            output.append(lines[index])
+            index += 1
+            continue
+
+        rows: list[list[str]] = []
+        while index < len(lines) and lines[index].strip().startswith("|"):
+            cells = [cell.strip() for cell in lines[index].strip().strip("|").split("|")]
+            is_separator = bool(cells) and all(
+                re.fullmatch(r":?-{2,}:?", cell.replace(" ", "")) for cell in cells
+            )
+            if cells and not is_separator:
+                rows.append(cells)
+            index += 1
+
+        if len(rows) < 2:
+            output.extend(" | ".join(row) for row in rows)
+            continue
+
+        headers = rows[0]
+        output.append("Markdown table rows (column labels preserved):")
+        for row in rows[1:]:
+            if len(row) == len(headers):
+                output.append(
+                    "Row: " + "; ".join(f"{header}: {value}" for header, value in zip(headers, row))
+                )
+            else:
+                output.append("Row: " + "; ".join(row))
+    return "\n".join(output)
 
 
 class Reranker:
@@ -84,7 +126,7 @@ class Reranker:
         if not chunks:
             return []
 
-        pairs = [(query, chunk.text) for chunk in chunks]
+        pairs = [(query, _reranker_text(chunk.text)) for chunk in chunks]
         inference_start = time.perf_counter()
         scores = self.model.predict(
             pairs,
