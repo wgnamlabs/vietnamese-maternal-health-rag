@@ -24,7 +24,7 @@ from observability.trace import active, candidates as trace_candidates, event as
 from safety import route_safety
 from conversation.context_recall import recall_user_context
 from intents import classify_intent
-from intents.tone_support import style_support_reply, tone_support_reply
+from intents.tone_support import enforce_tone_acknowledgement, style_support_reply, tone_support_reply
 from intents.maternal_scope import assess_safe_clarifying_question
 
 
@@ -550,14 +550,7 @@ class RAGPipeline:
                     self._log_timing("generation_total", time.perf_counter() - gen_start)
 
         if intent.tone_acknowledgement:
-            folded_answer = answer_text.casefold()
-            has_acknowledgement = any(marker in folded_answer for marker in ("mình hiểu", "tôi hiểu", "em hiểu", "rất tiếc", "mình sẽ trả lời"))
-            if not has_acknowledgement:
-                if "tone" in intent.secondary:
-                    prefix = "Mình hiểu bạn đang lo lắng hoặc bối rối. "
-                else:
-                    prefix = "Mình sẽ giải thích nhẹ nhàng và dễ hiểu. "
-                answer_text = prefix + answer_text
+            answer_text = enforce_tone_acknowledgement(raw_query, answer_text)
 
         self._log_timing("end_to_end", time.perf_counter() - total_start)
 

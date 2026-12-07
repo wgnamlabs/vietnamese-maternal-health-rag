@@ -43,6 +43,7 @@ _STYLE = (
     "gach dau dong", "dinh dang", "toi da hai cau", "giu lai dieu kien", "dieu kien ap dung",
     "nguon ngay", "moi y quan trong", "trinh tu", "chi tu tai lieu", "tu tai lieu",
     "khi tai lieu thieu", "tai lieu thieu du kien",
+    "tom tat", "rut gon", "giu nguyen cac con so", "moc tuan", "giai thich ngan gon",
 )
 _SMALLTALK = (
     "hi", "alo", "rat vui duoc gap", "ban ten gi", "ban co khoe khong", "noi tieng viet", "toi co the hoi",
@@ -57,9 +58,14 @@ _MEDICAL = (
 )
 _MEDICAL_ASK = (
     "khi nao", "luc nao", "bao nhieu", "the nao", "la gi", "dau hieu gi", "co nen", "co duoc", "co can",
-    "can kham", "nen an", "theo doi dieu gi", "khac nhau", "so sanh", "giai thich", "dinh nghia", "nguy hiem",
+    "can kham", "nen an", "theo doi dieu gi", "khac nhau", "so sanh", "dinh nghia", "nguy hiem",
     "lam sao", "tai sao", "co bi", "nen lam gi", "muon hoi", "may cu", "may lan", "hieu thong tin", "trong tai lieu",
-    "giup em hieu", "giup toi hieu", "lich ",
+    "giup em hieu", "giup toi hieu",
+)
+_SPECIFIC_MEDICAL_SUBJECT = (
+    "tieu duong", "tien san giat", "tang huyet ap", "huyet ap", "duong huyet", "xet nghiem", "chi so", "ket qua",
+    "ra mau", "dau bung", "dau dau", "sot", "thuoc", "tiem phong", "vacxin", "vaccine", "ron", "ngua",
+    "phat ban", "co that", "tranh thai", "dat vong", "sua me", "lich kham", "bu it", "kho tho", "tim thai",
 )
 _OOS = (
     "do la", "ty gia", "gia vang", "chung khoan", "co phieu", "bitcoin", "javascript", "python", "lap trinh", "chuong trinh", "ham ",
@@ -86,9 +92,17 @@ def classify_intent(message: str) -> IntentDecision:
     style = _has_any(text, _STYLE)
     medical_topic = _has_any(text, _MEDICAL)
     casual_question_ending = bool(re.search(r"(?:\bko|\bk|\bhok|\bdc k|\bdc hong)\s*[?!.]*$", text))
+    explicit_explanation_of_subject = (
+        _has_any(text, ("giai thich", "giai dap", "noi ro"))
+        and _has_any(text, _SPECIFIC_MEDICAL_SUBJECT)
+    )
     medical_request = medical_topic and (
         _has_any(text, _MEDICAL_ASK)
-        or _has_any(text, ("huong dan", "cach cham soc", "trinh bay", "tung buoc", "danh so"))
+        or explicit_explanation_of_subject
+        or (
+            _has_any(text, ("huong dan", "cach cham soc", "trinh bay", "tung buoc", "danh so"))
+            and _has_any(text, _SPECIFIC_MEDICAL_SUBJECT)
+        )
         or message.rstrip().endswith("?")
         or casual_question_ending
     )
@@ -102,6 +116,13 @@ def classify_intent(message: str) -> IntentDecision:
         if style:
             secondary_items.append("style_request")
         return IntentDecision("medical", tuple(secondary_items), 0.94, "specific_maternal_health_question", False, tone)
+    translated = bool(re.search(r"\bdich\b.*\bsang tieng\b", text))
+    procedural_sequence = _has_any(text, ("trinh tu",)) and _has_any(text, ("buoc",))
+    out_of_scope = _has_any(text, tuple(phrase for phrase in _OOS if phrase != "lap trinh")) or (
+        _has_any(text, ("lap trinh",)) and not procedural_sequence
+    )
+    if (out_of_scope or translated) and not medical_topic:
+        return IntentDecision("out_of_scope", (), 0.93, "clear_non_maternal_health_topic", True)
     if tone or style:
         primary = "tone_only" if tone else "style_request"
         return IntentDecision(primary, ("style_request",) if style and tone else (), 0.91, "emotion_or_style_without_specific_health_question", True, tone)
@@ -110,7 +131,4 @@ def classify_intent(message: str) -> IntentDecision:
         return IntentDecision(primary, (), 0.96, "clear_social_message", True)
     if _has_any(text, _SMALLTALK):
         return IntentDecision("social_smalltalk", (), 0.91, "clear_nonmedical_conversation", True)
-    translated = bool(re.search(r"\bdich\b.*\bsang tieng\b", text))
-    if (_has_any(text, _OOS) or translated) and not medical_topic:
-        return IntentDecision("out_of_scope", (), 0.93, "clear_non_maternal_health_topic", True)
     return IntentDecision("medical", (), 0.55, "ambiguous_or_health_related_request_continue_to_retrieval", False)

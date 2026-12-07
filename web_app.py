@@ -189,7 +189,7 @@ def _citation_sources(result: FinalResponse) -> tuple[list[dict], list[dict]]:
         index = int(marker) - 1
         source_id = marker
         if index < 0 or index >= len(result.contexts):
-            citations.append({"marker": f"[{marker}]", "source_id": source_id, "mapping_status": "unresolved"})
+            citations.append({"marker": f"[{marker}]", "source_id": source_id, "chunk_id": None, "source_file": None, "mapping_status": "unresolved"})
             sources_by_key[f"unresolved:{marker}"] = {
                 "id": source_id, "title": "Không tìm thấy tài liệu được trích dẫn",
                 "source_file": None, "chunk_ids": [], "citation_markers": [f"[{marker}]"], "mapping_status": "unresolved",
@@ -199,14 +199,18 @@ def _citation_sources(result: FinalResponse) -> tuple[list[dict], list[dict]]:
         metadata = context.get("metadata") if isinstance(context.get("metadata"), dict) else {}
         source_file = metadata.get("source_file") or metadata.get("source") or str(context.get("chunk_id", "")).split("::", 1)[0]
         title = metadata.get("Header 1") or metadata.get("title") or source_file or "Tài liệu truy xuất"
-        citations.append({"marker": f"[{marker}]", "source_id": source_id, "mapping_status": "mapped"})
+        chunk_id = str(context.get("chunk_id", ""))
+        citations.append({
+            "marker": f"[{marker}]", "source_id": source_id,
+            "chunk_id": chunk_id or None, "source_file": str(source_file),
+            "mapping_status": "mapped",
+        })
         source = sources_by_key.setdefault(str(source_file), {
             "id": source_id, "title": str(title), "source_file": str(source_file),
             "chunk_ids": [], "citation_markers": [], "mapping_status": "mapped",
         })
         if f"[{marker}]" not in source["citation_markers"]:
             source["citation_markers"].append(f"[{marker}]")
-        chunk_id = str(context.get("chunk_id", ""))
         if chunk_id and chunk_id not in source["chunk_ids"]:
             source["chunk_ids"].append(chunk_id)
     return citations, list(sources_by_key.values())
