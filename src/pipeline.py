@@ -6,6 +6,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -22,6 +23,8 @@ from retrieval.source_reference import chunk_matches_document_references, extrac
 from retrieval.sparse_retriever import SparseRetriever
 from observability.trace import active, candidates as trace_candidates, event as trace_event
 from safety import route_safety
+from generation.public_boundary import LIMIT, SOURCE_REPLY, asks_for_source, fold, publishable
+from conversation.turn_plan import plan_turn
 from conversation.context_recall import recall_user_context
 from intents import classify_intent
 from intents.tone_support import enforce_tone_acknowledgement, style_support_reply, tone_support_reply
@@ -143,15 +146,13 @@ class RAGPipeline:
             raise ValueError("query không được rỗng")
 
         # Obvious danger signals must not depend on Qdrant, reranking or OpenAI.
-        history = (conversation_history or [])[-8:]
+        all_history = conversation_history or []
+        history = all_history if len(all_history) <= 8 else [all_history[0], *all_history[-7:]]
         prior_user_messages = [
             str(turn.get("user", "")) for turn in history if turn.get("user")
         ]
-        safety = route_safety(raw_query)
-        safety_from_history = False
-        if safety is None and prior_user_messages:
-            safety = route_safety("\n".join([*prior_user_messages, raw_query]))
-            safety_from_history = safety is not None
+        safety = route_safety(raw_query, tuple(prior_user_messages))
+        safety_from_history = safety is not None and route_safety(raw_query) is None
         if safety is not None:
             if active():
                 trace_event(
@@ -186,6 +187,19 @@ class RAGPipeline:
                 completion_status="completed",
                 verification_status="not_verified",
             )
+
+        if asks_for_source(raw_query):
+            return FinalResponse(SOURCE_REPLY, False, 0.0, [], [], response_type="source_boundary")
+
+        plan = plan_turn(raw_query, all_history)
+        if plan.answer is not None:
+            trace_event("conversation_task", task=plan.kind, retrieval_skipped=True)
+            return FinalResponse(plan.answer, False, 0.0, [], [], response_type=plan.kind)
+        raw_query = plan.query
+        retrieval_query = plan.retrieval_query or raw_query
+        if plan.kind == "corrected_answer":
+            # Avoid sending the superseded week in the generation history.
+            history = []
 
         # Explicit user-history recall does not require medical retrieval. It
         # may quote only earlier user messages; the safety router above keeps
@@ -240,16 +254,25 @@ class RAGPipeline:
                 retrieval_skipped=intent.skip_retrieval,
                 generation_skipped=intent.skip_retrieval,
             )
-        if intent.skip_retrieval:
+        explicit_content = (
+            plan.kind in {"follow_up", "corrected_answer"}
+            or bool(plan.presentation.layout) and bool(re.search(
+                r"\b(thai|mang thai|so sinh|sau sinh|tranh thai|dinh duong)\b", fold(raw_query)
+            ))
+        )
+        if intent.skip_retrieval and not explicit_content:
             if intent.primary.startswith("social_") or intent.primary == "social":
                 social_replies = {
-                    "social_greeting": "Xin chào! Tôi sẵn sàng hỗ trợ bạn. Bạn muốn hỏi điều gì?",
+                    "social_greeting": "Chào bạn! Mình có thể giúp bạn tìm hiểu về thai kỳ, sau sinh và chăm sóc trẻ sơ sinh.",
                     "social_gratitude": "Không có gì. Nếu bạn còn câu hỏi, mình sẵn sàng hỗ trợ.",
                     "social_farewell": "Tạm biệt bạn, chúc bạn một ngày tốt lành!",
                     "social_acknowledgement": "Ừ, nếu có câu hỏi khác bạn cứ nhắn nhé.",
                     "social": "Mình sẵn sàng hỗ trợ bạn. Bạn muốn hỏi điều gì?",
                 }
-                answer = social_replies.get(intent.primary, social_replies["social"])
+                if re.search(r"\bchuc (?:ban )?ngu ngon\b", fold(raw_query)):
+                    answer = "Chúc bạn ngủ ngon nhé! Cảm ơn bạn đã trò chuyện với mình."
+                else:
+                    answer = social_replies.get(intent.primary, social_replies["social"])
                 response_type = "social_response"
             elif intent.primary == "social_smalltalk":
                 answer = "Mình là trợ lý ảo, sẵn sàng hỗ trợ bạn bằng tiếng Việt về thai kỳ, sau sinh và chăm sóc trẻ sơ sinh. Bạn muốn hỏi điều gì?"
@@ -261,7 +284,7 @@ class RAGPipeline:
                 answer = style_support_reply(raw_query)
                 response_type = "tone_support"
             else:
-                answer = "Mình hỗ trợ thông tin về thai kỳ, sau sinh và chăm sóc trẻ sơ sinh dựa trên tài liệu. Bạn có câu hỏi nào thuộc những chủ đề này không?"
+                answer = "Mình có thể giúp bạn tìm hiểu về thai kỳ, sau sinh và chăm sóc trẻ sơ sinh. Chủ đề này nằm ngoài phạm vi mình hỗ trợ."
                 response_type = "out_of_scope"
             if active():
                 trace_event(
@@ -299,10 +322,10 @@ class RAGPipeline:
             hybrid = self._ensure_retrievers()
             retrieval_start = time.perf_counter()
             self._vram_log("before_embedding_request")
-            candidates = hybrid.retrieve(raw_query, self.retrieval_config.candidate_pool_top_k)
+            candidates = hybrid.retrieve(retrieval_query, self.retrieval_config.candidate_pool_top_k)
             from retrieval.query_expansion import retrieval_query_variants
 
-            query_variants = retrieval_query_variants(raw_query)
+            query_variants = retrieval_query_variants(retrieval_query)
             existing_ids = {str(chunk.chunk_id) for chunk in candidates}
             variant_added_candidates = []
             variant_hashes = []
@@ -333,7 +356,7 @@ class RAGPipeline:
             if self.character is None:
                 raise RuntimeError("Character n-gram retriever chưa được khởi tạo.")
             character_candidates = self.character.retrieve(
-                raw_query,
+                retrieval_query,
                 self.retrieval_config.candidate_pool_top_k,
             )
             existing_ids = {str(chunk.chunk_id) for chunk in candidates}
@@ -371,15 +394,16 @@ class RAGPipeline:
             if active():
                 trace_event("retrieval_completed", seconds=time.perf_counter() - retrieval_start, candidate_count=len(candidates))
 
+            candidates = [chunk for chunk in candidates if publishable(chunk.metadata or {})]
             reranker_start = time.perf_counter()
-            ranked = self._ensure_reranker().rerank(raw_query, candidates, self.retrieval_config.final_top_k)
+            ranked = self._ensure_reranker().rerank(retrieval_query, candidates, self.retrieval_config.final_top_k)
             self._log_timing("reranker_total", time.perf_counter() - reranker_start)
             if active():
                 trace_event("reranker_completed", seconds=time.perf_counter() - reranker_start, selected=trace_candidates(ranked))
 
         self._log_timing("end_to_end_retrieval", time.perf_counter() - total_start)
         
-        answer_text = "\u0054\u00f4i ch\u01b0a t\u00ecm th\u1ea5y \u0111\u1ee7 th\u00f4ng tin ph\u00f9 h\u1ee3p trong t\u00e0i li\u1ec7u \u0111\u1ec3 tr\u1ea3 l\u1eddi c\u00e2u h\u1ecfi n\u00e0y."
+        answer_text = LIMIT
         refused = True
         response_type = "retrieval_empty"
         decision_reason = "retrieval_empty"
@@ -389,14 +413,6 @@ class RAGPipeline:
         chunks = []
         contexts = []
         source_references = extract_document_references(raw_query)
-        if source_references:
-            refs_text = ", ".join(source_references)
-            answer_text = (
-                f"M\u00ecnh ch\u01b0a t\u00ecm th\u1ea5y b\u1eb1ng ch\u1ee9ng ph\u00f9 h\u1ee3p trong t\u00e0i li\u1ec7u {refs_text} "
-                "t\u1eeb c\u00e1c k\u1ebft qu\u1ea3 truy xu\u1ea5t hi\u1ec7n c\u00f3. B\u1ea1n ki\u1ec3m tra l\u1ea1i s\u1ed1 hi\u1ec7u ho\u1eb7c cho bi\u1ebft t\u00ean t\u00e0i li\u1ec7u nh\u00e9."
-            )
-            response_type = "source_reference_unmatched"
-            decision_reason = "explicit_source_not_in_candidates"
 
         if ranked:
             top_score = ranked[0].score
@@ -426,7 +442,7 @@ class RAGPipeline:
                 if top_score < direct_generation_threshold:
                     from generation.evidence_guard import verify_evidence
 
-                    audit = verify_evidence(raw_query, contexts)
+                    audit = verify_evidence(retrieval_query, contexts)
                     if active():
                         parsed_audit = audit.get("parsed_response")
                         trace_fields = {
@@ -486,14 +502,11 @@ class RAGPipeline:
                     if clarification:
                         response_type = "clarification"
                         decision_reason = "below_threshold_clarification"
-                        answer_text = (
-                            "M\u00ecnh ch\u01b0a t\u00ecm th\u1ea5y \u0111\u1ee7 b\u1eb1ng ch\u1ee9ng trong t\u00e0i li\u1ec7u \u0111\u1ec3 tr\u1ea3 l\u1eddi ch\u1eafc ch\u1eafn. "
-                            + clarification
-                        )
+                        answer_text = clarification
                     else:
                         response_type = "below_threshold"
                         decision_reason = "below_threshold"
-                        answer_text = "\u0054\u00f4i ch\u01b0a t\u00ecm th\u1ea5y \u0111\u1ee7 th\u00f4ng tin ph\u00f9 h\u1ee3p trong t\u00e0i li\u1ec7u \u0111\u1ec3 tr\u1ea3 l\u1eddi c\u00e2u h\u1ecfi n\u00e0y."
+                        answer_text = LIMIT
                     if active():
                         trace_event(
                             "pipeline_decision",
@@ -532,17 +545,19 @@ class RAGPipeline:
                             history,
                             tone_acknowledgement=intent.tone_acknowledgement,
                             style_request="style_request" in intent.secondary,
+                            presentation=plan.presentation.instructions(),
                         )
                         answer_text = generation.answer
                         completion_status = generation.completion_status
                         if generation.refusal_detected:
+                            answer_text = "Mình chưa thể trả lời phần này một cách chắc chắn. Nếu bạn cần quyết định chăm sóc sức khỏe, hãy trao đổi với bác sĩ."
                             response_type = "generator_refusal"
                             decision_reason = "provider_refusal"
                             refused = True
                             evidence_status = "insufficient"
                     except GenerationIncompleteError as exc:
-                        answer_text = "\u0043\u00e2u tr\u1ea3 l\u1eddi ch\u01b0a ho\u00e0n t\u1ea5t n\u00ean t\u00f4i ch\u01b0a th\u1ec3 cung c\u1ea5p n\u1ed9i dung n\u00e0y. Vui l\u00f2ng th\u1eed l\u1ea1i sau."
-                        response_type = "incomplete_evidence"
+                        answer_text = "Mình chưa gửi được câu trả lời hoàn chỉnh. Bạn có thể thử lại."
+                        response_type = "provider_incomplete"
                         decision_reason = exc.reason
                         evidence_status = "incomplete"
                         completion_status = "incomplete"

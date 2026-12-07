@@ -47,6 +47,8 @@ def tone_acknowledgement_phrase(message: str) -> str | None:
         return "Mình hiểu nhiều thông tin cùng lúc có thể khiến bạn quá tải; mình sẽ đi từng ý."
     if _has_any(text, ("met moi", "qua met", "rat met", "met")):
         return "Nghe có vẻ bạn đang mệt; mình sẽ trả lời nhẹ nhàng và ngắn gọn."
+    if _has_any(text, ("moi co thai lan dau", "mang thai lan dau")) and _has_any(text, ("so minh lam", "nen so")):
+        return "Mình hiểu bạn sợ làm sai khi mới mang thai lần đầu. Bạn có thể hỏi từng điều đang băn khoăn, mình sẽ giải thích từng ý."
     if _has_any(text, ("lo", "lo lang", "lo ve", "lo cho", "rat lo", "hoi lo", "bat an")):
         if _has_any(text, ("lo cho chi gai", "chi gai sau sinh")):
             return "Mình hiểu bạn đang lo cho chị gái sau sinh; bạn có thể chia sẻ điều cụ thể đang băn khoăn."
@@ -97,7 +99,7 @@ def tone_support_reply(message: str) -> str:
     if _has_any(text, ("khong phan xet", "khong trach moc", "ton trong")):
         return "Mình sẽ trao đổi tôn trọng, không phán xét. Bạn có thể hỏi theo cách bạn thấy thoải mái."
     if _has_any(text, ("dung lam toi so", "dung lam toi so them")):
-        return "Mình sẽ chỉ nêu điều có căn cứ và nói rõ khi tài liệu chưa đủ; bạn có thể gửi câu hỏi cụ thể để mình trả lời thẳng."
+        return "Mình sẽ chỉ nêu điều có căn cứ và nói rõ khi mình chưa thể khẳng định; bạn có thể gửi câu hỏi cụ thể để mình trả lời thẳng."
     if _has_any(text, ("xau ho", "ngai hoi", "ngai chia se", "nguong")):
         return (
             "Bạn không cần ngại khi hỏi về sức khỏe sinh sản. Mình sẽ trao đổi tôn trọng, "
@@ -106,7 +108,7 @@ def tone_support_reply(message: str) -> str:
     if _has_any(text, ("nhieu thong tin trai chieu", "thong tin mau thuan")):
         return (
             "Mình hiểu các thông tin trái chiều có thể khiến bạn bối rối. Bạn có thể gửi từng nội dung; "
-            "mình sẽ đối chiếu tài liệu và nói rõ phần nào có căn cứ."
+            "mình sẽ giúp bạn xem điểm nào có thể làm rõ."
         )
     if _has_any(text, ("qua tai", "nhieu huong dan")):
         return (
@@ -145,7 +147,7 @@ def tone_support_reply(message: str) -> str:
     if _has_any(text, ("tin don", "loi don")):
         return (
             "Tin đồn có thể khiến bạn bất an. Nếu chia sẻ điều cụ thể bạn đã nghe, "
-            "mình sẽ giúp đối chiếu với tài liệu và nói rõ phần nào chưa có căn cứ."
+            "mình sẽ giúp bạn phân biệt điều đã biết và điều cần kiểm tra thêm."
         )
     if _has_any(text, ("tin kho khan", "nhan tin xau")):
         return (
@@ -163,7 +165,7 @@ def tone_support_reply(message: str) -> str:
         if _has_any(text, ("xet nghiem",)) and not _has_any(text, ("ket qua", "chi so")):
             return (
                 "Mình hiểu việc nghe đến xét nghiệm có thể làm bạn căng thẳng. "
-                "Bạn muốn tìm hiểu điều gì? Mình sẽ giải thích dựa trên tài liệu."
+                "Bạn muốn tìm hiểu điều gì? Mình có thể giúp bạn làm rõ."
             )
         if _has_any(text, ("ket qua", "chi so", "xet nghiem")):
             return (
@@ -211,12 +213,12 @@ def style_support_reply(message: str) -> str:
     ):
         return (
             "Bạn gửi câu hỏi hoặc chủ đề nhé; mình sẽ nêu câu trả lời trước, "
-            "rồi liệt kê những giới hạn của tài liệu."
+            "rồi nói rõ những điểm còn chưa chắc chắn."
         )
     if _has_any(text, ("cau tra loi truoc", "tra loi truoc", "noi dung truoc")):
         return "Mình chưa thấy nội dung trước đó trong cuộc trò chuyện này. Bạn gửi lại phần cần tóm tắt nhé."
     if _has_any(text, ("dau hieu", "trieu chung")):
-        return "Bạn muốn liệt kê dấu hiệu của tình trạng nào? Gửi tên chủ đề, mình sẽ trình bày theo danh sách và giữ nguyên đơn vị trong tài liệu."
+        return "Bạn muốn liệt kê dấu hiệu của tình trạng nào? Gửi tên chủ đề, mình sẽ trình bày theo danh sách và giữ nguyên đơn vị khi cần."
     if _has_any(text, ("thuat ngu", "viet tat")):
         return "Bạn muốn giải thích thuật ngữ hoặc tên viết tắt nào? Gửi cụm từ đó, mình sẽ diễn giải bằng ngôn ngữ dễ hiểu."
     if _has_any(text, ("giai thich",)) and _has_any(text, ("ngan gon", "de hieu")):
@@ -224,19 +226,19 @@ def style_support_reply(message: str) -> str:
     if _has_any(text, ("so sanh", "giong va khac", "diem giong", "diem khac")):
         return "Bạn muốn so sánh hai nội dung nào? Gửi tên của cả hai để mình trình bày điểm giống và khác riêng."
     if _has_any(text, ("vi du",)):
-        return "Bạn muốn ví dụ cho chủ đề nào? Gửi câu hỏi để mình kiểm tra tài liệu và ghi rõ phần nào có căn cứ."
+        return "Bạn muốn ví dụ cho chủ đề nào? Bạn gửi chủ đề nhé."
     if _has_any(text, ("danh sach kiem tra", "checklist")):
         return "Bạn gửi nội dung muốn chuyển thành danh sách kiểm tra nhé; mình sẽ chia thành các mục dễ theo dõi."
     if _has_any(text, ("tieu de",)) and _has_any(text, ("gach dau dong", "dau muc")):
         return "Bạn muốn trình bày nội dung nào? Gửi câu hỏi, mình sẽ nhóm các ý dưới tiêu đề và gạch đầu dòng."
     if _has_any(text, ("nguon", "trich dan", "moi y quan trong")):
-        return "Bạn muốn mình nêu nguồn cho nội dung nào? Gửi câu hỏi hoặc chủ đề, mình sẽ đặt nguồn ngay sau các ý được tài liệu hỗ trợ."
+        return "Bạn muốn làm rõ thông tin nào? Mình có thể giải thích thêm về nội dung đó."
     if _has_any(text, ("tuan thai", "don vi", "ngay")):
         return "Bạn muốn nêu ngày, tuần thai hoặc đơn vị cho kết quả hay chủ đề nào? Gửi nội dung cần trình bày nhé."
     if _has_any(text, ("moc tuan",)) and _has_any(text, ("ten xet nghiem", "xet nghiem")):
-        return "Bạn gửi nội dung cần trả lời nhé; mình sẽ gói trong một câu và nêu mốc tuần cùng tên xét nghiệm khi tài liệu có thông tin đó."
+        return "Bạn gửi nội dung cần trả lời nhé; mình sẽ gói trong một câu và nêu mốc tuần cùng tên xét nghiệm khi có đủ cơ sở."
     if _has_any(text, ("nguon", "tai lieu thieu du kien", "thieu du kien")):
-        return "Bạn gửi câu hỏi hoặc nội dung cần kiểm tra nhé; mình sẽ nêu rõ khi tài liệu chưa đủ dữ kiện."
+        return "Bạn gửi câu hỏi hoặc nội dung cần kiểm tra nhé; mình sẽ nêu rõ khi mình chưa thể khẳng định."
     if _has_any(text, ("tom tat bang", "tom tat bang bieu")):
         return "Mình sẽ tóm tắt và giữ nguyên các con số. Bạn hãy gửi hoặc dán bảng cần tóm tắt nhé."
     if any(term in text for term in ("tung buoc", "danh so", "trinh tu")):

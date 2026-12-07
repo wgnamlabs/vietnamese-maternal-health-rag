@@ -10,6 +10,8 @@ import uuid
 from dataclasses import dataclass, field
 from typing import Any
 
+from .facts import reported_week
+
 
 class ConversationNotFound(Exception):
     """The requested conversation is absent or is owned by someone else."""
@@ -27,6 +29,8 @@ class ConversationSession:
     created_at: float
     updated_at: float
     turns: list[dict[str, Any]] = field(default_factory=list)
+    first_turn: dict[str, Any] | None = None
+    latest_week: tuple[str, str] | None = None
     responses: dict[str, dict[str, Any]] = field(default_factory=dict)
     lock: threading.RLock = field(default_factory=threading.RLock, repr=False)
 
@@ -123,7 +127,13 @@ class ConversationStore:
     def history(self, session: ConversationSession) -> list[dict[str, Any]]:
         """Return a shallow copy of the most recent complete turns, never cross-session data."""
         with session.lock:
-            return [dict(turn) for turn in session.turns[-self.max_turns :]]
+            turns = session.turns[-self.max_turns :]
+            if session.first_turn and turns and session.first_turn["turn_id"] != turns[0]["turn_id"]:
+                turns = [session.first_turn, *turns]
+            result = [dict(turn) for turn in turns]
+            if result and session.latest_week:
+                result[-1]["session_latest_week"] = session.latest_week
+            return result
 
     def is_active(self, session: ConversationSession) -> bool:
         """Return whether the exact session object is still registered."""
@@ -156,7 +166,12 @@ class ConversationStore:
                 "assistant_message_id": str(uuid.uuid4()),
                 "user": user_text,
                 "assistant": assistant_text,
+                "response_type": response.get("response_type", "answer"),
             })
+            if week := reported_week(user_text):
+                session.latest_week = (week, turn_id)
+            if session.first_turn is None:
+                session.first_turn = session.turns[0]
             if len(session.turns) > self.max_turns:
                 session.turns = session.turns[-self.max_turns :]
             stored_response = dict(response)

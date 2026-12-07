@@ -30,7 +30,8 @@ if sys.stdout.encoding and sys.stdout.encoding.lower() != "utf-8":
     sys.stdout.reconfigure(encoding="utf-8")
 sys.path.insert(0, str(PROJECT_ROOT / "src"))
 
-from pipeline import FinalResponse, RAGPipeline  # noqa: E402
+from pipeline import FinalResponse, RAGPipeline
+from generation.public_boundary import public_answer  # noqa: E402
 from observability.trace import event, request_trace  # noqa: E402
 from conversation.auth import (  # noqa: E402
     AuthKeyServiceUnavailable,
@@ -132,28 +133,13 @@ class ChatResponse(BaseModel):
     """User-facing response returned by the web API."""
 
     answer: str
-    citations: list[dict]
-    sources: list[dict]
-    method: str
     response_type: str = "answer"
-    evidence_status: str = "available"
-    completion_status: str = "completed"
-    decision_reason: str | None = None
     request_id: str | None = None
     conversation_id: str | None = None
-    client_request_id: str | None = None
     turn_id: str | None = None
-    user_message_id: str | None = None
-    assistant_message_id: str | None = None
     guest_session_token: str | None = None
-    verification_status: str = "not_verified"
     insufficient_evidence: bool = False
     safety_level: str | None = None
-    safety_rule_ids: list[str] = Field(default_factory=list)
-    safety_source_ids: list[str] = Field(default_factory=list)
-    safety_rule_version: str | None = None
-    safety_review_status: str | None = None
-    latency: dict[str, float]
 
 
 @app.exception_handler(RequestValidationError)
@@ -216,25 +202,6 @@ def _citation_sources(result: FinalResponse) -> tuple[list[dict], list[dict]]:
     return citations, list(sources_by_key.values())
 
 
-def _response_method(result: FinalResponse) -> str:
-    """Expose the route that produced a response without flattening states."""
-    if result.safety_level:
-        return "safety_router"
-    if result.response_type == "generator_refusal":
-        return "generator_refusal"
-    if result.response_type == "missing_context":
-        return "context_validation"
-    if result.response_type == "out_of_scope":
-        return "intent_router"
-    if result.response_type in {"social_response", "tone_support"}:
-        return "intent_router"
-    if result.response_type == "conversation_context":
-        return "conversation_context"
-    if result.refused:
-        return "rag_fallback"
-    return "llm_generated"
-
-
 def _session_error(request_id: str, status_code: int, code: str, message: str) -> JSONResponse:
     response_type = "authentication_error" if status_code == 401 else "session_error" if status_code == 404 else "service_error"
     return JSONResponse(
@@ -242,12 +209,6 @@ def _session_error(request_id: str, status_code: int, code: str, message: str) -
         headers={"X-Request-ID": request_id},
         content={
             "response_type": response_type,
-            "method": "session_validation",
-            "safety_level": None,
-            "insufficient_evidence": False,
-            "evidence_status": "not_applicable",
-            "completion_status": "not_called",
-            "verification_status": "not_verified",
             "error": {"code": code, "message": message, "request_id": request_id},
         },
     )
@@ -291,10 +252,7 @@ def chat(request: ChatRequest, http_request: Request, response: Response) -> Cha
         return JSONResponse(
             status_code=429,
             headers={"X-Request-ID": request_id, "Retry-After": str(retry_after)},
-            content={"response_type": "rate_limited", "method": "rate_limit",
-                "safety_level": None, "insufficient_evidence": False,
-                "evidence_status": "unknown", "completion_status": "not_called",
-                "verification_status": "not_verified", "error": {
+            content={"response_type": "rate_limited", "error": {
                     "code": "chat_rate_limited",
                     "message": "Bạn gửi câu hỏi quá nhanh. Vui lòng chờ một chút rồi thử lại.",
                     "request_id": request_id,
@@ -303,19 +261,12 @@ def chat(request: ChatRequest, http_request: Request, response: Response) -> Cha
     query = request.message.strip()
     if not query:
         return ChatResponse(
-            answer="Vui lòng nhập câu hỏi.",
-            citations=[],
-            sources=[],
-            method="input_validation",
+            answer="Bạn hãy nhập câu hỏi nhé.",
             response_type="validation_error",
-            evidence_status="not_applicable",
-            completion_status="not_called",
-            decision_reason="blank_message",
             request_id=http_request.state.request_id,
-            latency={"total_seconds": 0.0},
         )
 
-    started = time.perf_counter()
+
     request_id = http_request.state.request_id
     client_request_id = str(request.client_request_id or uuid.uuid4())
     response.headers["X-Request-ID"] = request_id
@@ -341,12 +292,12 @@ def chat(request: ChatRequest, http_request: Request, response: Response) -> Cha
         with session.lock:
             if not conversation_store.is_active(session):
                 event("conversation_session_revoked_before_processing")
-                return _session_error(request_id, 404, "conversation_not_found", "Cuá»™c trÃ² chuyá»‡n khÃ´ng cÃ²n kháº£ dá»¥ng.")
+                return _session_error(request_id, 404, "conversation_not_found", "Cuộc trò chuyện không còn khả dụng.")
             cached = conversation_store.cached_response(session, client_request_id)
             if cached is not None:
                 cached["request_id"] = request_id
                 event("conversation_idempotency_replay", history_turn_count=len(session.turns))
-                return JSONResponse(status_code=200, headers={"X-Request-ID": request_id}, content=cached)
+                return JSONResponse(status_code=200, headers={"X-Request-ID": request_id}, content=ChatResponse(**cached).model_dump())
             history = conversation_store.history(session)
             event(
                 "conversation_context_loaded",
@@ -376,34 +327,21 @@ def chat(request: ChatRequest, http_request: Request, response: Response) -> Cha
             citations, sources = _citation_sources(result)
             unresolved_citations = [item["marker"] for item in citations if item["mapping_status"] != "mapped"]
             event("citation_mapping_completed", citations=citations, sources=sources, citation_count=len(citations), mapped_count=len(citations) - len(unresolved_citations), unresolved_markers=unresolved_citations)
-            elapsed = time.perf_counter() - started
+            answer, blocked = public_answer(result.answer, result.contexts)
             body = ChatResponse(
-                answer=result.answer,
-                citations=citations,
-                sources=sources,
-                method=_response_method(result),
-                response_type=result.response_type,
-                evidence_status=result.evidence_status,
-                completion_status=result.completion_status,
-                decision_reason=result.decision_reason,
+                answer=answer,
+                response_type="below_threshold" if blocked else result.response_type,
                 request_id=request_id,
                 conversation_id=session.conversation_id,
-                client_request_id=client_request_id,
                 guest_session_token=issued_guest_token,
-                verification_status=result.verification_status,
-                insufficient_evidence=result.refused,
+                insufficient_evidence=blocked or result.evidence_status in {"missing", "insufficient"},
                 safety_level=result.safety_level,
-                safety_rule_ids=list(result.safety_rule_ids),
-                safety_source_ids=list(result.safety_source_ids),
-                safety_rule_version=result.safety_rule_version,
-                safety_review_status=result.safety_review_status,
-                latency={"total_seconds": round(elapsed, 3)},
             )
             saved = conversation_store.append_turn(
                 session,
                 client_request_id=client_request_id,
                 user_text=query,
-                assistant_text=result.answer,
+                assistant_text=body.answer,
                 response=body.model_dump(),
             )
             event("conversation_turn_committed", turn_id=saved["turn_id"], history_turn_count=len(session.turns))

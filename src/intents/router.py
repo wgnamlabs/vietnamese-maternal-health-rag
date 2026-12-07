@@ -30,14 +30,14 @@ _SOCIAL = {
     "acknowledgement": ("ok", "okie", "minh hieu roi", "minh da hieu", "toi hieu roi", "da ro", "duoc roi", "hen lan sau"),
 }
 _TONE = (
-    "lo qua", "dang lo", "hoi lo", "lo lang", "lo cho", "lo ve", "rat lo", "hoi hop", "ap luc", "bat an", "ngai chia se", "run", "minh so", "toi so", "em so", "so hai", "so di kham", "so nhung", "so them", "hoang mang", "buon", "boi roi", "roi qua", "ngai hoi",
+    "lo qua", "dang lo", "hoi lo", "lo lang", "lo cho", "lo ve", "rat lo", "hoi hop", "ap luc", "bat an", "ngai chia se", "run", "minh so", "toi so", "em so", "nen so", "so minh lam", "so hai", "so di kham", "so nhung", "so them", "hoang mang", "buon", "boi roi", "roi qua", "ngai hoi",
     "xin dung phan xet", "khong phan xet", "noi nhe nhang", "ket qua kho", "tin kho khan", "met moi", "qua tai",
     "xau ho", "cang thang", "that vong", "mat ngu", "co loi", "dang khoc", "khoc", "co don", "met", "khong can tu van y te cu the",
 )
 _STYLE = (
     "noi de hieu", "giai thich de hieu", "tung buoc", "giai thich don gian", "tra loi ngan gon", "noi ngan gon", "noi cham hon",
     "binh tinh", "ton trong", "khong hoc y", "tu ngu than thien", "than thien", "gan gui", "xac nhan cam xuc",
-    "dung lam toi so", "khong trach moc", "khong phan xet", "tu van de hieu", "diu dang", "nghe nhieu",
+    "nghiem tuc", "khong vong vo", "dung lam toi so", "khong trach moc", "khong phan xet", "tu van de hieu", "diu dang", "nghe nhieu",
     "liet ke", "danh sach", "mot cau", "dau muc", "bang so sanh", "trinh bay bang",
     "thuat ngu", "viet tat", "ten viet tat", "vi du", "don vi", "tuan thai", "tieu de",
     "gach dau dong", "dinh dang", "toi da hai cau", "giu lai dieu kien", "dieu kien ap dung",
@@ -69,7 +69,7 @@ _SPECIFIC_MEDICAL_SUBJECT = (
 )
 _OOS = (
     "do la", "ty gia", "gia vang", "chung khoan", "co phieu", "bitcoin", "javascript", "python", "lap trinh", "chuong trinh", "ham ",
-    "bo phim", "phim hai", "du lich", "lich trinh", "wifi", "may tinh", "dien thoai", "thoi tiet",
+    "hom nay o ha noi co mua", "dat ve may bay", "nuoi mot chu cho", "bo phim", "phim hai", "du lich", "lich trinh", "wifi", "may tinh", "dien thoai", "thoi tiet",
     "bong da", "bong ro", "am nhac", "ca si", "mon an", "quan an", "nau an", "thue", "luat su", "bat dong san",
     "thu do", "nuoc nao", "may giat", "dau tu", "chi duong", "san bay", "nobel", "dich bai", "bai tho", "tuyen sinh", "dai hoc",
     "sua loi", "loi may tinh", "tran bong", "tro choi", "giai tri", "ban phim", "bong chuyen", "ngon ngu", "huong dan duong", "tham quan", "bao tang",
@@ -88,7 +88,7 @@ def classify_intent(message: str) -> IntentDecision:
     """Short-circuit only clear non-medical messages; ambiguous inputs use RAG."""
     text = _fold(message)
     social = tuple(name for name, phrases in _SOCIAL.items() if _has_any(text, phrases))
-    tone = _has_any(text, _TONE)
+    tone = _has_any(re.sub(r"\bbuon non\b", "", text), _TONE)
     style = _has_any(text, _STYLE)
     medical_topic = _has_any(text, _MEDICAL)
     casual_question_ending = bool(re.search(r"(?:\bko|\bk|\bhok|\bdc k|\bdc hong)\s*[?!.]*$", text))

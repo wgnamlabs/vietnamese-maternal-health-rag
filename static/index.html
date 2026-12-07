@@ -874,7 +874,7 @@
     if (!session) return;
     state.currentId = id;
     messagesEl.innerHTML = '';
-    session.messages.forEach(m => appendBubble(m.role, m.content, m.sources, m.latency, false));
+    session.messages.forEach(m => appendBubble(m.role, m.content, false));
     showChatView();
     renderHistory();
     messagesEl.scrollTop = messagesEl.scrollHeight;
@@ -921,7 +921,7 @@
     }
 
     // Append user bubble
-    appendBubble('user', msg, null, null, true);
+    appendBubble('user', msg, true);
 
     // Typing
     typingEl.classList.add('visible');
@@ -938,7 +938,7 @@
       const data = await res.json();
 
       typingEl.classList.remove('visible');
-      appendBubble('bot', data.answer, data.sources, data.latency, true);
+      appendBubble('bot', data.answer, true);
 
       // Save session
       const allBubbles = messagesEl.querySelectorAll('.message-row');
@@ -946,20 +946,17 @@
       allBubbles.forEach(row => {
         const role = row.classList.contains('user') ? 'user' : 'bot';
         const text = row.querySelector('.bubble')?.dataset.raw || '';
-                const bubble = row.querySelector('.bubble');
         history.push({
           role,
           content: text,
-          sources: role === 'bot' ? (bubble?._sources || []) : [],
-          latency: role === 'bot' ? (bubble?._latency || null) : null,
         });
       });
       saveSession(state.currentId, history, msg.slice(0, 55));
 
     } catch (err) {
       typingEl.classList.remove('visible');
-      appendBubble('bot', `❌ Xin lỗi mẹ, hệ thống đang gặp sự cố nhỏ. Mẹ thử lại sau nhé! (${err.message})`, null, null, true);
-      showToast('Không kết nối được với server. Đảm bảo web_app.py đang chạy.');
+      appendBubble('bot', 'Mình chưa gửi được câu trả lời. Bạn có thể thử lại sau.', true);
+      showToast('Không thể kết nối đến trợ lý.');
     }
 
     state.isLoading = false;
@@ -968,7 +965,7 @@
   }
 
   /* ── RENDER BUBBLES ── */
-  function appendBubble(role, content, sources, latency, animate) {
+  function appendBubble(role, content, animate) {
     const row = document.createElement('div');
     row.className = `message-row ${role}`;
     if (!animate) row.style.animation = 'none';
@@ -977,40 +974,15 @@
       ? `<div class="avatar bot">🤱</div>`
       : `<div class="avatar user">👩</div>`;
 
-    let sourcesHtml = '';
-    if (sources && sources.length > 0) {
-      const items = sources.map((s, i) =>
-        `<div class="src-item">[${escapeHtml(s.reference_number)}] ${escapeHtml(s.citation_header || s.claim || s.chunk_id || '')}</div>` +
-        (s.breadcrumb ? `<div class="src-item">↳ ${escapeHtml(s.breadcrumb)}</div>` : '')
-      ).join('');
-      sourcesHtml = `
-        <div class="sources-block">
-          <div class="src-title">📚 Nguồn tham khảo</div>
-          ${items}
-        </div>`;
-    }
-
-    let latencyHtml = '';
-    if (latency && latency.total) {
-      latencyHtml = `<div class="latency-tag">⏱️ ${Number(latency.total_seconds ?? latency.total).toFixed(1)}s</div>`;
-    }
-
     const safeContent = role === 'bot' ? formatMarkdown(content) : escapeHtml(content);
 
     row.innerHTML = `
       ${avatarHtml}
       <div class="bubble ${role}" data-raw="${escapeAttr(content)}">
         ${safeContent}
-        ${sourcesHtml}
-        ${latencyHtml}
       </div>
     `;
 
-    const bubble = row.querySelector('.bubble');
-    if (bubble) {
-      bubble._sources = sources || [];
-      bubble._latency = latency || null;
-    }
     messagesEl.appendChild(row);
     messagesEl.scrollTop = messagesEl.scrollHeight;
   }

@@ -1,5 +1,5 @@
 {
-  "rules_version": "g1-maternal-safety-2026-12-01.3",
+  "rules_version": "g1-maternal-safety-2026-12-07.1",
   "review_status": "CLINICAL_REVIEW_PENDING",
   "scope": "Local/test safeguard for explicit current danger-sign language; not diagnosis or clinical triage",
   "default_exclusions": [
@@ -167,6 +167,18 @@
       "population": "Person expressing current self-harm intent",
       "condition": "Explicit first-person or direct self-harm intent wording",
       "response_boundary": "Supportive, nonjudgmental immediate help-seeking and trusted-person presence; no invented local hotline",
+      "review_status": "CLINICAL_REVIEW_PENDING"
+    },
+    {
+      "id": "MAT-MEDICATION",
+      "version": 1,
+      "source_ids": [
+        "CDC-HYPERTENSION-PREGNANCY",
+        "NHS-HYPERTENSION-PREGNANCY"
+      ],
+      "population": "Pregnant person",
+      "condition": "Considering starting hypertension medicines without assessment",
+      "response_boundary": "Contact treating clinician before starting medication; no drug or dose advice",
       "review_status": "CLINICAL_REVIEW_PENDING"
     }
   ],

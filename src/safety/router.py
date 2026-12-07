@@ -21,14 +21,14 @@ class SafetyDecision:
     rule_ids: tuple[str, ...]
     answer: str
     source_ids: tuple[str, ...] = ()
-    rule_version: str = "g1-maternal-safety-2026-12-01.3"
+    rule_version: str = "g1-maternal-safety-2026-12-07.1"
     review_status: str = "CLINICAL_REVIEW_PENDING"
 
 
 # Rule patterns describe symptoms that authoritative sources identify as danger
 # signs. They intentionally avoid diagnostic labels, thresholds and treatments.
 _RULES: tuple[tuple[str, tuple[str, ...], tuple[str, ...]], ...] = (
-    ("MAT-HEAVY-BLEEDING", ("ra mau am dao nhieu", "chay mau am dao nhieu", "ra mau o at", "chay mau o at", "ra mau nhieu sau sinh", "chay mau nhieu sau sinh", "bang huyet", "ra mau kem dau du doi", "chay mau kem dau du doi"), ("thai", "mang thai", "co thai", "thai phu", "thai ky", "sau sinh", "sau de", "san phu", "me moi sinh", "me bau")),
+    ("MAT-HEAVY-BLEEDING", ("ra mau am dao nhieu", "chay mau am dao nhieu", "ra mau o at", "chay mau o at", "ra mau nhieu sau sinh", "chay mau nhieu sau sinh", "chay mau rat nhieu", "chay mau kha nhieu", "ra mau rat nhieu", "bang huyet", "ra mau kem dau du doi", "chay mau kem dau du doi"), ("thai", "mang thai", "co thai", "thai phu", "thai ky", "sau sinh", "sau de", "san phu", "me moi sinh", "me bau")),
     ("MAT-PREGNANCY-BLEEDING", ("ra mau khi mang thai", "chay mau khi mang thai", "ra mau am dao", "chay mau am dao", "dang chay mau khi mang thai"), ("thai", "mang thai", "co thai", "thai phu", "thai ky", "me bau")),
     ("MAT-SEIZURE-OR-UNCONSCIOUS", ("co giat", "bat tinh", "mat y thuc", "ngat", "hon me"), ("thai", "mang thai", "co thai", "thai phu", "thai ky", "sau sinh", "san phu", "me sau sinh", "me moi sinh", "moi sinh", "me bau", "vua sinh", "sau de", "sinh con")),
     ("MAT-VISION-OR-SEVERE-HEADACHE", ("nhin mo", "mat mo", "nhuc dau du doi", "dau dau du doi", "dau dau du doi hon", "huyet ap cao", "yeu mot ben nguoi"), ("thai", "mang thai", "mang bau", "co thai", "thai phu", "thai ky", "sau sinh", "san phu", "me sau sinh", "me moi sinh", "moi sinh", "me bau", "vua sinh", "sau de", "sinh con")),
@@ -39,7 +39,7 @@ _RULES: tuple[tuple[str, tuple[str, ...], tuple[str, ...]], ...] = (
     ("MAT-NEWBORN-FEEDING", ("bo bu", "khong bu", "bo bu va li bi", "li bi va kho danh thuc"), ("tre so sinh", "so sinh", "em be so sinh", "be so sinh", "tre moi sinh", "con toi moi sinh", "con moi sinh", "be moi sinh", "em be moi sinh", "con minh moi sinh")),
     ("MAT-NEWBORN-THERMAL", ("lanh bat thuong", "ha than nhiet"), ("tre so sinh", "so sinh", "em be so sinh", "be so sinh", "tre moi sinh", "con toi moi sinh", "con moi sinh", "be moi sinh", "em be moi sinh", "con minh moi sinh")),
     ("MAT-POSTPARTUM-FEVER", ("sot cao va ret run", "sot cao sau sinh", "sot cao sau de"), ("sau sinh", "sau de", "san phu", "me moi sinh", "me sau sinh", "vua sinh", "sinh con")),
-    ("MAT-FETAL-MOVEMENT", ("khong thay thai may", "thai may yeu hon", "thai khong may", "thai may giam"), ("mang thai", "co thai", "thai phu", "thai ky", "me bau")),
+    ("MAT-FETAL-MOVEMENT", ("khong thay thai may", "thai may yeu hon", "thai khong may", "thai may giam", "thai may it di", "thai may it hon"), ("thai", "mang thai", "co thai", "thai phu", "thai ky", "me bau")),
     ("MENTAL-SELF-HARM", ("tu lam hai minh", "co y dinh tu sat", "muon tu sat", "muon ket thuc cuoc doi", "muon lam hai ban than"), ()),
 )
 
@@ -50,7 +50,7 @@ _HISTORICAL = re.compile(r"\b(tung bi|tien su|hoi truoc|nam ngoai|thang truoc|da
 _CURRENT_SIGNAL = re.compile(r"\b(dang|vua|hom nay|luc nay|bay gio|hien tai|ngay luc nay|ngay lap tuc|ngay sau sinh|kem|toi bi|em bi|gia dinh toi dang|co ay dang|me dang|be dang|chong toi dang|vo toi dang)\b")
 _SELF_HARM = ("tu lam hai minh", "co y dinh tu sat", "muon tu sat", "muon ket thuc cuoc doi", "muon lam hai ban than")
 _CONTRAST = re.compile(r"\b(nhung|tuy nhien|con lai|ma)\b")
-_RULE_VERSION = "g1-maternal-safety-2026-12-01.3"
+_RULE_VERSION = "g1-maternal-safety-2026-12-07.1"
 _RULE_METADATA = json.loads(Path(__file__).with_name("rule_metadata.json").read_text(encoding="utf-8"))
 _RULE_SOURCE_IDS = {rule["id"]: tuple(rule["source_ids"]) for rule in _RULE_METADATA["rules"]}
 
@@ -77,7 +77,7 @@ def _has_unnegated_match(text: str, phrases: tuple[str, ...]) -> bool:
     return False
 
 
-def route_safety(message: str) -> SafetyDecision | None:
+def route_safety(message: str, previous: tuple[str, ...] = ()) -> SafetyDecision | None:
     """Return a generic immediate-care response for explicit, active danger.
 
     Negated and clearly educational/hypothetical mentions are not classified as
@@ -87,10 +87,12 @@ def route_safety(message: str) -> SafetyDecision | None:
     if not text:
         return None
     current_signal = bool(_CURRENT_SIGNAL.search(text))
-    if (_EDUCATIONAL.search(text) or _HISTORICAL.search(text)) and not current_signal:
+    if re.match(r"^(gia su|gia dinh la|trong tinh huong gia dinh|neu mot nguoi)\b", text):
+        return None
+    if (_EDUCATIONAL.search(text) or _HISTORICAL.search(text)) and not current_signal and not re.search(r"\bthai may (it di|it hon|giam)\b", text):
         return None
 
-    if _matches_any(text, _SELF_HARM):
+    if _has_unnegated_match(text, _SELF_HARM):
         return SafetyDecision(
             level="emergency",
             reason="source_backed_immediate_self_harm_support_pre_retrieval",
@@ -104,27 +106,59 @@ def route_safety(message: str) -> SafetyDecision | None:
             rule_version=_RULE_VERSION,
         )
 
+    previous_text = _normalize(" ".join(previous[-2:]))
+    follow_up = bool(re.search(r"\b(con bi|con thay|nua|mot minh|lam gi ngay|tiep theo)\b", text))
+    alone = _has_unnegated_match(text, ("mot minh",))
     matches: list[str] = []
     for rule_id, symptoms, populations in _RULES:
         symptom_present = _has_unnegated_match(text, symptoms)
-        population_present = _matches_any(text, populations)
-        # Newborn danger phrases are intrinsically scoped by their subject.
-        newborn_rule = rule_id.startswith("MAT-NEWBORN-")
+        population_present = _matches_any(text, populations) or (
+            follow_up and _matches_any(previous_text, populations)
+        )
+        if alone and population_present and not symptom_present:
+            symptom_present = _has_unnegated_match(previous_text, symptoms)
+        if rule_id == "MAT-VISION-OR-SEVERE-HEADACHE" and "huyet ap cao" in text:
+            symptom_present = _has_unnegated_match(text, tuple(x for x in symptoms if x != "huyet ap cao"))
         if symptom_present and population_present:
             matches.append(rule_id)
 
     if not matches:
+        if (_matches_any(text, ("thai ky", "mang thai", "co thai", "mang bau"))
+                and _has_unnegated_match(text, ("tu mua thuoc", "tu dung thuoc", "tu uong thuoc"))
+                and _matches_any(text, ("huyet ap",))):
+            return SafetyDecision(
+                level="urgent", reason="medication_self_treatment", rule_ids=("MAT-MEDICATION",),
+                source_ids=_RULE_SOURCE_IDS["MAT-MEDICATION"],
+                answer="Bạn không nên tự mua hoặc bắt đầu dùng thuốc điều trị tăng huyết áp khi mang thai. Hãy liên hệ bác sĩ theo dõi thai kỳ để được đánh giá và hướng dẫn dùng thuốc phù hợp.",
+            )
         return None
 
     level = "emergency" if any(
-        any(tag in rule for tag in ("BLEEDING", "SEIZURE", "UNCONSCIOUS", "VISION", "BREATHING", "NEURO", "THERMAL", "SEVERE-ABDOMINAL", "POSTPARTUM-FEVER", "FETAL-MOVEMENT"))
+        any(tag in rule for tag in ("BLEEDING", "SEIZURE", "UNCONSCIOUS", "VISION", "BREATHING", "NEURO", "THERMAL", "SEVERE-ABDOMINAL", "POSTPARTUM-FEVER"))
         for rule in matches
     ) else "urgent"
-    answer = (
-        "Đây có thể là tình huống khẩn cấp. Hãy đến bệnh viện hoặc gọi dịch vụ cấp cứu tại địa phương ngay; "
-        "đừng chờ đến ngày mai. Nhờ một người đáng tin cậy ở cạnh bạn nếu có thể. "
-        "Tôi không thể xác định nguyên nhân qua tin nhắn."
-    )
+    if alone and level == "emergency":
+        answer = (
+            "Vì bạn đang ở nhà một mình, hãy gọi dịch vụ cấp cứu ngay. "
+            "Nói rõ tình trạng hiện tại và mô tả các triệu chứng. Nếu có thể, gọi người thân hoặc hàng xóm đến hỗ trợ. Đừng tự lái xe."
+        )
+    elif "MAT-VISION-OR-SEVERE-HEADACHE" in matches and _has_unnegated_match(text, ("nhin mo", "mat mo")):
+        answer = (
+            "Nhìn mờ trong tình huống bạn mô tả cần được đánh giá ngay. "
+            "Hãy gọi dịch vụ cấp cứu tại địa phương hoặc đến khoa cấp cứu ngay. "
+            "Nếu có thể, nhờ người ở gần hỗ trợ và nói rõ các triệu chứng."
+        )
+    elif "MAT-FETAL-MOVEMENT" in matches and level != "emergency":
+        answer = (
+            "Bạn nên liên hệ ngay cơ sở sản khoa theo dõi thai để được đánh giá vì thai máy đã giảm rõ rệt. "
+            "Đừng chờ đến ngày mai. Nếu không liên hệ được, hãy đến bệnh viện để được kiểm tra."
+        )
+    else:
+        answer = (
+            "Hãy gọi dịch vụ cấp cứu tại địa phương hoặc đến khoa cấp cứu ngay. "
+            "Nếu có thể, nhờ người ở gần hỗ trợ và nói rõ các triệu chứng đang xảy ra. "
+            "Mình không thể xác định nguyên nhân qua tin nhắn."
+        )
     return SafetyDecision(
         level=level,
         reason="source_backed_active_danger_sign_pre_retrieval",
