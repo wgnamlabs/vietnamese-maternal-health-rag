@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from typing import Dict, List
 
 from dotenv import load_dotenv
-from openai import OpenAI
+from openai import APIConnectionError, OpenAI
 from observability.trace import active, event as trace_event
 
 
@@ -20,6 +20,8 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 load_dotenv(PROJECT_ROOT / ".env")
 
 SYSTEM = (
+    "Trong câu trả lời về thai kỳ, không gợi ý rằng giảm hoặc dùng ít rượu bia là một mức an toàn. "
+    "Khi đề cập dấu hiệu nguy hiểm, nói rõ hành động tìm chăm sóc y tế phù hợp và không gắn việc đi khám khẩn với lịch hẹn định kỳ. "
     "Trước khi viết lại, hãy phân biệt câu nguồn là mô tả hay hướng dẫn: không biến mối liên quan hoặc khả năng thành mệnh lệnh, và không đổi 'và' thành 'hoặc' hoặc ngược lại. "
     "Mỗi hướng dẫn có điều kiện phải giữ đúng điều kiện kích hoạt trong nguồn; không tự thêm hoàn cảnh như lúc tắm, khi ăn/uống hoặc hoạt động khác. Nếu nguồn không nối điều kiện với hướng dẫn, không tự nối chúng. "
     "Với mỗi câu có số liệu, thay đổi hoặc khuyến nghị, giữ đầy đủ phạm vi, mức phủ định, toán tử logic và điều kiện của nguồn ngay trong chính câu đó. Nếu không thể giữ rõ các yếu tố này, bỏ nhận định đó thay vì lược bỏ giới hạn. "
@@ -36,6 +38,8 @@ SYSTEM = (
     "Không nói theo tài liệu, các đoạn hiện có, theo hướng dẫn hoặc những biến thể tương tự. "
     "Nếu thiếu cơ sở cho một phần, nói ngắn gọn mình chưa thể khẳng định phần đó. Mặc định chia ít đoạn, giữ điều kiện áp dụng. "
     "Các yêu cầu cách trình bày là bổ sung cho câu hỏi chính. Phải thực hiện khi đủ cơ sở. "
+    "Xác định từng vế người dùng muốn biết; trả lời từng vế có căn cứ, theo đúng mức độ cụ thể họ yêu cầu. Câu hỏi vì sao cần nguyên nhân hoặc mục đích có căn cứ trước khi nói cách làm. "
+    "Khi người dùng muốn dễ hiểu, dùng từ phổ thông trước. Giải thích thuật ngữ hoặc chữ viết tắt lần đầu dùng và bỏ tỷ lệ phụ không cần thiết. Khi viết lại, giữ điều kiện và chỉ dẫn an toàn quan trọng. "
     "Chỉ trình bày thông tin trực tiếp áp dụng cho chủ đề và nhóm người mà câu hỏi nêu. "
     "Nếu một tỷ lệ hoặc nhận định chỉ áp dụng cho nhóm khác, hãy bỏ qua trừ khi người dùng hỏi về nhóm đó hoặc yêu cầu so sánh. "
     "Khi được yêu cầu giải thích chi tiết, chia theo các khía cạnh liên quan bằng từ phổ thông và tránh số liệu phụ không giúp trả lời câu hỏi. "
@@ -68,10 +72,11 @@ SYSTEM = (
 )
 
 # Keep the prompt and generation policy identifiable in every request trace.
-SYSTEM_PROMPT_VERSION = "maternal-v1.21-chat-ux"
+SYSTEM_PROMPT_VERSION = "maternal-v1.23-chat-ux"
 INITIAL_OUTPUT_TOKEN_BUDGET = 850
 TRUNCATION_RETRY_OUTPUT_TOKEN_BUDGET = 2400
 MAX_TRUNCATION_RETRIES = 1
+MAX_GENERATION_SECONDS = 60.0
 
 _client: OpenAI | None = None
 _provider_runtime_state = "not_probed"
@@ -197,19 +202,34 @@ def generate(
             attempt=1,
         )
     global _provider_runtime_state, _provider_last_success_at
+    client = _get_client()
+
+    def request_response(token_budget: int, attempt: int):
+        attempt_start = time.perf_counter()
+        remaining = MAX_GENERATION_SECONDS - (attempt_start - started)
+        try:
+            return client.responses.create(
+                model=model,
+                instructions=SYSTEM,
+                input=prompt,
+                max_output_tokens=token_budget,
+                timeout=min(float(client.timeout), remaining),
+            )
+        except Exception as exc:
+            _provider_runtime_state = "last_call_failed"
+            trace_event("generation_failed", attempt=attempt, exception_category=type(exc).__name__,
+                        seconds=time.perf_counter() - attempt_start)
+            raise
+
+    current_attempt = 1
     try:
-        client = _get_client()
-        response = client.responses.create(
-            model=model,
-            instructions=SYSTEM,
-            input=prompt,
-            max_output_tokens=INITIAL_OUTPUT_TOKEN_BUDGET,
-        )
-    except Exception as exc:
-        _provider_runtime_state = "last_call_failed"
-        if active():
-            trace_event("generation_failed", exception_category=type(exc).__name__, seconds=time.perf_counter() - started)
-        raise
+        response = request_response(INITIAL_OUTPUT_TOKEN_BUDGET, current_attempt)
+    except APIConnectionError as exc:
+        if time.perf_counter() - started >= MAX_GENERATION_SECONDS - 2:
+            raise
+        current_attempt = 2
+        trace_event("generation_retry_scheduled", reason=type(exc).__name__, retry_number=1)
+        response = request_response(INITIAL_OUTPUT_TOKEN_BUDGET, current_attempt)
     first_attempt_seconds = time.perf_counter() - started
     first_status = getattr(response, "status", None)
     initial_response = response
@@ -218,7 +238,8 @@ def generate(
         first_details.get("reason") if isinstance(first_details, dict)
         else getattr(first_details, "reason", None)
     )
-    if first_status != "completed" and first_reason == "max_output_tokens":
+    if (current_attempt == 1 and first_status != "completed" and first_reason == "max_output_tokens"
+            and time.perf_counter() - started < MAX_GENERATION_SECONDS - 2):
         if active():
             initial_usage = getattr(initial_response, "usage", None)
             initial_usage_data = None
@@ -254,23 +275,8 @@ def generate(
                 max_output_tokens=TRUNCATION_RETRY_OUTPUT_TOKEN_BUDGET,
                 attempt=2,
             )
-        try:
-            response = client.responses.create(
-                model=model,
-                instructions=SYSTEM,
-                input=prompt,
-                max_output_tokens=TRUNCATION_RETRY_OUTPUT_TOKEN_BUDGET,
-            )
-        except Exception as exc:
-            _provider_runtime_state = "last_call_failed"
-            if active():
-                trace_event(
-                    "generation_failed",
-                    attempt=2,
-                    exception_category=type(exc).__name__,
-                    seconds=time.perf_counter() - started,
-                )
-            raise
+        current_attempt = 2
+        response = request_response(TRUNCATION_RETRY_OUTPUT_TOKEN_BUDGET, current_attempt)
 
     answer = clean_output(response.output_text or "")
     output_items = getattr(response, "output", None)
@@ -284,7 +290,6 @@ def generate(
                     refusal_detected = True
     provider_status = getattr(response, "status", None)
     incomplete = getattr(response, "incomplete_details", None)
-    current_attempt = 2 if first_status != "completed" and first_reason == "max_output_tokens" else 1
     completion_status = "completed" if provider_status == "completed" else "incomplete"
     if completion_status == "completed":
         _provider_runtime_state = "last_call_succeeded"

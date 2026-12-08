@@ -1,6 +1,8 @@
 import sys
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
@@ -8,10 +10,29 @@ from conversation.store import ConversationNotFound, ConversationStore
 from conversation.turn_plan import plan_turn, presentation_of
 from conversation.facts import reported_week
 from generation.public_boundary import LIMIT, PUBLIC_CORPUS, asks_for_source, public_answer
+from generation.generator import GenerationIncompleteError, generate
+from httpx import Request
+from openai import APIConnectionError
+from safety.education import safety_education
 from safety.router import route_safety
 
 
 class SafetyTests(unittest.TestCase):
+    def test_current_fainting_with_colloquial_pregnancy_phrase(self):
+        response = route_safety("Tôi đang có bầu, lúc nãy vừa ngất xong.")
+        self.assertEqual(response.level, "emergency")
+        self.assertIn("cấp cứu ngay", response.answer)
+
+    def test_newborn_danger_uses_context_for_feeding_and_delay(self):
+        initial = "Hôm nay tôi đang chăm trẻ sơ sinh."
+        symptoms = "Bé có vẻ vàng da hơn và bú yếu hơn mọi ngày."
+        self.assertIsNone(route_safety(symptoms))
+        action = route_safety(symptoms, (initial,))
+        self.assertIn("MAT-NEWBORN-FEEDING", action.rule_ids)
+        delay = route_safety("Cho tôi hỏi có thể chờ đến sáng mai không?", (initial, symptoms))
+        self.assertIn("đừng chờ", delay.answer)
+        self.assertIsNone(route_safety("Nhân tiện, tư vấn giúp về dinh dưỡng.", (initial, symptoms)))
+
     def test_fetal_movement(self):
         result = route_safety("Hôm nay tôi thấy thai máy ít đi rõ rệt, có đáng lo không?")
         self.assertEqual(result.level, "urgent")
@@ -40,6 +61,45 @@ class SafetyTests(unittest.TestCase):
         self.assertIsNone(route_safety("Giả sử một người đang mang thai và bị nhìn mờ thì sao?"))
         self.assertEqual(route_safety("Tôi đang mang thai, không đau đầu nhưng bị nhìn mờ.").level, "emergency")
 
+    def test_feeding_guidance_separates_supervised_feeding_from_sleep(self):
+        guidance = safety_education("Giúp bé mới chào đời bú mẹ thế nào cho đúng?")
+        self.assertIn("lúc mình còn tỉnh", guidance.answer)
+        self.assertIn("chỗ ngủ riêng", guidance.answer)
+
+    def test_newborn_warning_guidance_never_delays_care_until_follow_up(self):
+        guidance = safety_education("Dấu hiệu nào ở trẻ mới sinh cần đưa đi bệnh viện ngay?")
+        self.assertIn("khám ngay", guidance.answer)
+        self.assertIn("Đừng chờ", guidance.answer)
+        self.assertNotRegex(guidance.answer, r"\d+\s*ngày")
+
+    def test_pregnancy_warning_guidance_includes_actions(self):
+        message = "Khi mang bầu, lúc nào mình nên đi khám ngay?"
+        self.assertIsNone(route_safety(message))
+        guidance = safety_education(message)
+        self.assertIn("Gọi cấp cứu ngay", guidance.answer)
+        self.assertIn("Liên hệ cơ sở sản khoa", guidance.answer)
+
+
+class GenerationReliabilityTests(unittest.TestCase):
+    def test_connection_failure_is_retried_once(self):
+        completed = SimpleNamespace(output_text="Câu trả lời.", output=[], status="completed")
+        request = Mock(side_effect=[APIConnectionError(request=Request("POST", "https://example.test")), completed])
+        client = SimpleNamespace(responses=SimpleNamespace(create=request), timeout=35.0)
+        with patch("generation.generator._get_client", return_value=client):
+            result = generate("Câu hỏi", [{"text": "Bằng chứng"}])
+        self.assertEqual(result.answer, completed.output_text)
+        self.assertEqual(request.call_count, 2)
+
+    def test_connection_retry_does_not_allow_a_third_attempt_for_truncation(self):
+        incomplete = SimpleNamespace(output_text="Một phần", output=[], status="incomplete",
+                                     incomplete_details={"reason": "max_output_tokens"})
+        request = Mock(side_effect=[APIConnectionError(request=Request("POST", "https://example.test")), incomplete])
+        client = SimpleNamespace(responses=SimpleNamespace(create=request), timeout=35.0)
+        with patch("generation.generator._get_client", return_value=client):
+            with self.assertRaises(GenerationIncompleteError):
+                generate("Câu hỏi", [{"text": "Bằng chứng"}])
+        self.assertEqual(request.call_count, 2)
+
 
 class PublicationTests(unittest.TestCase):
     def test_private_context_rejected_and_public_reference_removed(self):
@@ -63,6 +123,27 @@ class PublicationTests(unittest.TestCase):
 
 
 class ConversationTests(unittest.TestCase):
+    def test_short_week_correction_only_updates_a_known_pregnancy_context(self):
+        first = {"user": "Tôi đang mang thai 18 tuần.", "assistant": "Mình ghi nhận."}
+        correction = "Mình đính chính, mới 12 tuần."
+        self.assertIsNone(reported_week(correction))
+        self.assertEqual(plan_turn(correction, [first]).kind, "correct_fact")
+        history = [first, {"user": correction, "assistant": "Mình ghi nhận 12 tuần."}]
+        answer = plan_turn("Tóm tắt 3 câu hỏi về tuần thai đã sửa để chuẩn bị đi khám.", history).answer
+        self.assertIn("12 tuần", answer)
+        self.assertNotIn("18 tuần", answer)
+        self.assertEqual(len([line for line in answer.splitlines() if line[:1].isdigit()]), 3)
+
+    def test_preserves_diagnosed_scope_across_an_easy_language_rewrite(self):
+        history = [
+            {"user": "Tiểu đường thai kỳ là gì?", "assistant": "Đó là một tình trạng liên quan đến đường huyết."},
+            {"user": "Nếu đã được chẩn đoán thì ăn uống thế nào?", "assistant": "Hãy hỏi về glucid."},
+        ]
+        plan = plan_turn("Bạn nói lại cho dễ hiểu nhé?", history)
+        self.assertIsNone(plan.answer)
+        self.assertIn("mắc bệnh đái tháo đường", plan.retrieval_query)
+        self.assertIn("Diễn đạt lại", plan.scope)
+
     def test_recall_first_after_window_and_isolation(self):
         store = ConversationStore(max_turns=1)
         session, token = store.open(conversation_id=None, authenticated_subject=None, guest_token=None)

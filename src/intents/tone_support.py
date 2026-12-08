@@ -160,6 +160,12 @@ def tone_support_reply(message: str) -> str:
             "mình sẽ giải thích từng ý bằng lời dễ hiểu."
         )
     if _has_any(text, ("lo", "lo lang", "lo ve", "lo cho", "rat lo", "hoi lo", "so", "run", "bat an", "cang thang")):
+        if _has_any(text, ("mang thai lan dau", "moi co thai", "moi biet co thai", "bau lan dau")) and _has_any(
+            text, ("bat dau tu dau", "bat dau the nao", "buoc dau", "lam gi truoc", "khong biet phai lam gi")
+        ):
+            return ("Mang thai lần đầu có nhiều điều mới, mình hiểu vì sao bạn lo. "
+                    "Bước đầu, bạn có thể liên hệ cơ sở khám thai để hỏi lịch khám đầu tiên. "
+                    "Ghi lại những điều đang băn khoăn để mang theo khi đi khám.")
         if _has_any(text, ("di kham", "buoi kham", "phong kham")) and _has_any(text, ("mot minh", "khong co ai", "khong ai di cung")):
             return "Mình hiểu việc đi khám một mình có thể khiến bạn sợ. Nếu có người bạn tin tưởng, bạn có thể hỏi họ đi cùng; mình cũng có thể giúp bạn chuẩn bị câu hỏi trước buổi khám."
         if _has_any(text, ("xet nghiem",)) and not _has_any(text, ("ket qua", "chi so")):
@@ -219,7 +225,7 @@ def style_support_reply(message: str) -> str:
         return "Mình chưa thấy nội dung trước đó trong cuộc trò chuyện này. Bạn gửi lại phần cần tóm tắt nhé."
     if _has_any(text, ("dau hieu", "trieu chung")):
         return "Bạn muốn liệt kê dấu hiệu của tình trạng nào? Gửi tên chủ đề, mình sẽ trình bày theo danh sách và giữ nguyên đơn vị khi cần."
-    if _has_any(text, ("thuat ngu", "viet tat")):
+    if _has_any(text, ("thuat ngu", "viet tat", "tu y khoa")):
         return "Bạn muốn giải thích thuật ngữ hoặc tên viết tắt nào? Gửi cụm từ đó, mình sẽ diễn giải bằng ngôn ngữ dễ hiểu."
     if _has_any(text, ("giai thich",)) and _has_any(text, ("ngan gon", "de hieu")):
         return "Bạn muốn mình giải thích chủ đề nào? Gửi câu hỏi hoặc tên nội dung, mình sẽ nói ngắn gọn và dễ hiểu."

@@ -1,5 +1,5 @@
 {
-  "rules_version": "g1-maternal-safety-2026-12-07.1",
+  "rules_version": "g1-maternal-safety-2026-12-07.2",
   "review_status": "CLINICAL_REVIEW_PENDING",
   "scope": "Local/test safeguard for explicit current danger-sign language; not diagnosis or clinical triage",
   "default_exclusions": [
@@ -118,8 +118,8 @@
         "MOH-QD-4128-2016-REPRODUCTIVE-HEALTH"
       ],
       "population": "Newborn",
-      "condition": "Explicit refusal/poor feeding, especially with lethargy",
-      "response_boundary": "Prompt professional assessment; no diagnosis or treatment instructions",
+      "condition": "Reported refusal or poorer feeding, including newborn context from recent turns",
+      "response_boundary": "Immediate professional assessment and clear advice against waiting for routine follow-up; no diagnosis or treatment instructions",
       "review_status": "CLINICAL_REVIEW_PENDING"
     },
     {

@@ -23,6 +23,7 @@ from retrieval.source_reference import chunk_matches_document_references, extrac
 from retrieval.sparse_retriever import SparseRetriever
 from observability.trace import active, candidates as trace_candidates, event as trace_event
 from safety import route_safety
+from safety.education import safety_education
 from generation.public_boundary import LIMIT, SOURCE_REPLY, asks_for_source, fold, publishable
 from conversation.turn_plan import plan_turn
 from conversation.context_recall import recall_user_context
@@ -191,6 +192,15 @@ class RAGPipeline:
         if asks_for_source(raw_query):
             return FinalResponse(SOURCE_REPLY, False, 0.0, [], [], response_type="source_boundary")
 
+        guidance = safety_education(raw_query)
+        if guidance is not None:
+            trace_event("safety_education", topic=guidance.topic, source_url=guidance.source_url)
+            return FinalResponse(
+                guidance.answer, False, 0.0, [], [],
+                response_type="answer", evidence_status="available",
+                safety_review_status="CLINICAL_REVIEW_PENDING",
+            )
+
         plan = plan_turn(raw_query, all_history)
         if plan.answer is not None:
             trace_event("conversation_task", task=plan.kind, retrieval_skipped=True)
@@ -256,6 +266,7 @@ class RAGPipeline:
             )
         explicit_content = (
             plan.kind in {"follow_up", "corrected_answer"}
+            or bool(plan.scope)
             or bool(plan.presentation.layout) and bool(re.search(
                 r"\b(thai|mang thai|so sinh|sau sinh|tranh thai|dinh duong)\b", fold(raw_query)
             ))
@@ -545,7 +556,7 @@ class RAGPipeline:
                             history,
                             tone_acknowledgement=intent.tone_acknowledgement,
                             style_request="style_request" in intent.secondary,
-                            presentation=plan.presentation.instructions(),
+                            presentation=" ".join(filter(None, (plan.presentation.instructions(), plan.scope))),
                         )
                         answer_text = generation.answer
                         completion_status = generation.completion_status

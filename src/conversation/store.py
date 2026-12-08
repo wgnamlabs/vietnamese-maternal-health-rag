@@ -168,7 +168,7 @@ class ConversationStore:
                 "assistant": assistant_text,
                 "response_type": response.get("response_type", "answer"),
             })
-            if week := reported_week(user_text):
+            if week := reported_week(user_text, prior_week=session.latest_week is not None):
                 session.latest_week = (week, turn_id)
             if session.first_turn is None:
                 session.first_turn = session.turns[0]

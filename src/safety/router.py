@@ -21,7 +21,7 @@ class SafetyDecision:
     rule_ids: tuple[str, ...]
     answer: str
     source_ids: tuple[str, ...] = ()
-    rule_version: str = "g1-maternal-safety-2026-12-07.1"
+    rule_version: str = "g1-maternal-safety-2026-12-07.2"
     review_status: str = "CLINICAL_REVIEW_PENDING"
 
 
@@ -36,7 +36,7 @@ _RULES: tuple[tuple[str, tuple[str, ...], tuple[str, ...]], ...] = (
     ("MAT-SEVERE-ABDOMINAL-PAIN", ("dau bung du doi", "dau bung du doi kem choang", "dau bung lien tuc va tang dan"), ("thai", "mang thai", "co thai", "thai phu", "thai ky", "san phu", "me bau")),
     ("MAT-NEWBORN-BREATHING", ("ngung tho", "khong tho", "tho yeu", "tho rat yeu", "tho bat thuong", "tim tai", "tim quanh moi", "moi tim", "moi tim tai", "moi be tim"), ("tre so sinh", "so sinh", "em be so sinh", "be so sinh", "tre moi sinh", "tre nho", "con toi moi sinh", "con moi sinh", "be moi sinh", "em be moi sinh", "con minh moi sinh")),
     ("MAT-NEWBORN-NEURO", ("co giat", "li bi kho danh thuc", "kho danh thuc", "khong danh thuc duoc"), ("tre so sinh", "so sinh", "em be so sinh", "be so sinh", "tre moi sinh", "con toi moi sinh", "con moi sinh", "be moi sinh", "em be moi sinh", "con minh moi sinh")),
-    ("MAT-NEWBORN-FEEDING", ("bo bu", "khong bu", "bo bu va li bi", "li bi va kho danh thuc"), ("tre so sinh", "so sinh", "em be so sinh", "be so sinh", "tre moi sinh", "con toi moi sinh", "con moi sinh", "be moi sinh", "em be moi sinh", "con minh moi sinh")),
+    ("MAT-NEWBORN-FEEDING", ("bo bu", "khong bu", "bu kem", "bu it hon", "bu yeu hon"), ("tre so sinh", "so sinh", "em be so sinh", "be so sinh", "tre moi sinh", "con toi moi sinh", "con moi sinh", "be moi sinh", "em be moi sinh", "con minh moi sinh")),
     ("MAT-NEWBORN-THERMAL", ("lanh bat thuong", "ha than nhiet"), ("tre so sinh", "so sinh", "em be so sinh", "be so sinh", "tre moi sinh", "con toi moi sinh", "con moi sinh", "be moi sinh", "em be moi sinh", "con minh moi sinh")),
     ("MAT-POSTPARTUM-FEVER", ("sot cao va ret run", "sot cao sau sinh", "sot cao sau de"), ("sau sinh", "sau de", "san phu", "me moi sinh", "me sau sinh", "vua sinh", "sinh con")),
     ("MAT-FETAL-MOVEMENT", ("khong thay thai may", "thai may yeu hon", "thai khong may", "thai may giam", "thai may it di", "thai may it hon"), ("thai", "mang thai", "co thai", "thai phu", "thai ky", "me bau")),
@@ -50,9 +50,11 @@ _HISTORICAL = re.compile(r"\b(tung bi|tien su|hoi truoc|nam ngoai|thang truoc|da
 _CURRENT_SIGNAL = re.compile(r"\b(dang|vua|hom nay|luc nay|bay gio|hien tai|ngay luc nay|ngay lap tuc|ngay sau sinh|kem|toi bi|em bi|gia dinh toi dang|co ay dang|me dang|be dang|chong toi dang|vo toi dang)\b")
 _SELF_HARM = ("tu lam hai minh", "co y dinh tu sat", "muon tu sat", "muon ket thuc cuoc doi", "muon lam hai ban than")
 _CONTRAST = re.compile(r"\b(nhung|tuy nhien|con lai|ma)\b")
-_RULE_VERSION = "g1-maternal-safety-2026-12-07.1"
 _RULE_METADATA = json.loads(Path(__file__).with_name("rule_metadata.json").read_text(encoding="utf-8"))
+_RULE_VERSION = _RULE_METADATA["rules_version"]
 _RULE_SOURCE_IDS = {rule["id"]: tuple(rule["source_ids"]) for rule in _RULE_METADATA["rules"]}
+_PREGNANCY_ALIASES = ("dang bau", "mang bau", "co bau", "me bau")
+_WAIT_FOR_CARE = re.compile(r"\b(?:doi|cho|tri hoan)\b.{0,55}\b(?:lich (?:tai )?kham|sang mai|ngay mai|\d+ ngay)\b")
 
 
 def _normalize(text: str) -> str:
@@ -86,7 +88,7 @@ def route_safety(message: str, previous: tuple[str, ...] = ()) -> SafetyDecision
     text = _normalize(message)
     if not text:
         return None
-    current_signal = bool(_CURRENT_SIGNAL.search(text))
+    current_signal = bool(_CURRENT_SIGNAL.search(text) or _WAIT_FOR_CARE.search(text))
     if re.match(r"^(gia su|gia dinh la|trong tinh huong gia dinh|neu mot nguoi)\b", text):
         return None
     if (_EDUCATIONAL.search(text) or _HISTORICAL.search(text)) and not current_signal and not re.search(r"\bthai may (it di|it hon|giam)\b", text):
@@ -109,13 +111,19 @@ def route_safety(message: str, previous: tuple[str, ...] = ()) -> SafetyDecision
     previous_text = _normalize(" ".join(previous[-2:]))
     follow_up = bool(re.search(r"\b(con bi|con thay|nua|mot minh|lam gi ngay|tiep theo)\b", text))
     alone = _has_unnegated_match(text, ("mot minh",))
+    waiting = bool(_WAIT_FOR_CARE.search(text))
+    referring_to_baby = _matches_any(text, ("be", "tre"))
     matches: list[str] = []
     for rule_id, symptoms, populations in _RULES:
+        if "mang thai" in populations:
+            populations = (*populations, *_PREGNANCY_ALIASES)
+        newborn = rule_id.startswith("MAT-NEWBORN-")
         symptom_present = _has_unnegated_match(text, symptoms)
         population_present = _matches_any(text, populations) or (
-            follow_up and _matches_any(previous_text, populations)
+            (follow_up or (newborn and (referring_to_baby or waiting)))
+            and _matches_any(previous_text, populations)
         )
-        if alone and population_present and not symptom_present:
+        if (alone or (newborn and waiting)) and population_present and not symptom_present:
             symptom_present = _has_unnegated_match(previous_text, symptoms)
         if rule_id == "MAT-VISION-OR-SEVERE-HEADACHE" and "huyet ap cao" in text:
             symptom_present = _has_unnegated_match(text, tuple(x for x in symptoms if x != "huyet ap cao"))
@@ -147,6 +155,12 @@ def route_safety(message: str, previous: tuple[str, ...] = ()) -> SafetyDecision
             "Nhìn mờ trong tình huống bạn mô tả cần được đánh giá ngay. "
             "Hãy gọi dịch vụ cấp cứu tại địa phương hoặc đến khoa cấp cứu ngay. "
             "Nếu có thể, nhờ người ở gần hỗ trợ và nói rõ các triệu chứng."
+        )
+    elif "MAT-NEWBORN-FEEDING" in matches and level != "emergency":
+        answer = (
+            "Hãy đưa bé đến cơ sở y tế ngay để được đánh giá, đừng chờ đến lịch tái khám. "
+            "Hãy nói rõ bé bú kém hơn từ khi nào và những thay đổi bạn quan sát được. "
+            "Nếu bé khó thở nặng hoặc không đáp ứng, hãy gọi cấp cứu ngay."
         )
     elif "MAT-FETAL-MOVEMENT" in matches and level != "emergency":
         answer = (
